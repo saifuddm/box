@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
         pathname: "/storage/v1/object/**",
       },
     ],
+    // Next.js 16 refuses to optimize images from local IPs; local Supabase serves them from localhost.
+    dangerouslyAllowLocalIP: process.env.NODE_ENV === "development",
   },
   typescript: {
     ignoreBuildErrors: false,

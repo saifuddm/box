@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 const isDevModeEnabled =
   (process.env.DEV_MODE ?? "false").toLowerCase() === "true";
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Extra guard even though matcher limits to /dev
@@ -17,7 +17,7 @@ export function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-// Only run this middleware on /dev routes
+// Only run this proxy on /dev routes
 export const config = {
   matcher: ["/dev/:path*"],
 };
