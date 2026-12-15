@@ -29,7 +29,7 @@ Also I hated that I have to login to everything so each box can be password prot
 
 ### Prerequisites
 
-- Node.js 18+ 
+- Node.js 20.9+
 - npm
 - Supabase account or Supabase CLI
 
