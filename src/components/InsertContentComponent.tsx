@@ -1,11 +1,8 @@
-"use client";
-
 import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Clipboard, Upload, X, Plus, FileIcon } from "lucide-react";
-import Image from "next/image";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -17,10 +14,8 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { DrawerFooter } from "@/components/ui/drawer";
-import {
-  getTextContentValidationError,
-  inferBinaryUploadType,
-} from "@/lib/box-content-write";
+import { containsHtmlElements } from "@/lib/markdown";
+import { inferUploadKind } from "@/lib/api";
 
 interface FileType {
   file: File;
@@ -28,7 +23,7 @@ interface FileType {
   id: string;
 }
 
-interface ContentType {
+export interface ContentType {
   type: "text" | "image" | "file";
   data: string | null;
   files?: File[];
@@ -38,12 +33,14 @@ interface InsertContentComponentProps {
   onSubmit?: (content: ContentType[]) => void;
   onClose?: () => void;
   submitError?: string | null;
+  allowFiles?: boolean;
 }
 
 function InsertContentComponent({
   onSubmit,
   onClose,
   submitError,
+  allowFiles = true,
 }: InsertContentComponentProps) {
   const [textContent, setTextContent] = useState("");
   const [textValidationError, setTextValidationError] = useState<string | null>(
@@ -60,9 +57,7 @@ function InsertContentComponent({
       const text = await navigator.clipboard.readText();
       setTextContent(text);
       setTextValidationError(null);
-    } catch (err) {
-      console.error("Failed to read clipboard contents: ", err);
-      // Fallback: show a message to user
+    } catch {
       alert("Unable to access clipboard. Please paste manually using Ctrl+V");
     }
   };
@@ -75,24 +70,26 @@ function InsertContentComponent({
         for (const type of clipboardItem.types) {
           if (type.startsWith("image/")) {
             const blob = await clipboardItem.getType(type);
-            const file = new File([blob], "pasted-image.png", { type });
+            const ext = type.split("/")[1]?.split("+")[0] || "png";
+            const file = new File([blob], `pasted-image.${ext}`, { type });
             const previewUrl = URL.createObjectURL(blob);
-            const newImageFile: FileType = {
+            const entry: FileType = {
               file,
               preview: previewUrl,
-              id:
-                Date.now().toString() + Math.random().toString(36).substr(2, 9),
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             };
-
-            setImageFiles((prev) => [...prev, newImageFile]);
+            if (inferUploadKind(file) === "image") {
+              setImageFiles((prev) => [...prev, entry]);
+            } else {
+              setFileFiles((prev) => [...prev, entry]);
+            }
             return;
           }
         }
       }
 
       alert("No image found in clipboard");
-    } catch (err) {
-      console.error("Failed to read clipboard contents: ", err);
+    } catch {
       alert(
         "Unable to access clipboard for images. Please use the upload button instead.",
       );
@@ -101,67 +98,46 @@ function InsertContentComponent({
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
-    if (files) {
-      const newImageFiles: FileType[] = [];
-      const newFileFiles: FileType[] = [];
+    if (!files) return;
 
-      Array.from(files).forEach((file) => {
-        const previewUrl = URL.createObjectURL(file);
-        if (inferBinaryUploadType(file) === "image") {
-          const newImageFile: FileType = {
-            file,
-            preview: previewUrl,
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
-          };
-          newImageFiles.push(newImageFile);
-        } else {
-          const newFileFile: FileType = {
-            file,
-            preview: previewUrl,
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
-          };
-          newFileFiles.push(newFileFile);
-        }
-      });
+    const newImageFiles: FileType[] = [];
+    const newFileFiles: FileType[] = [];
 
-      if (newImageFiles.length > 0) {
-        setImageFiles((prev) => [...prev, ...newImageFiles]);
+    Array.from(files).forEach((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      const entry: FileType = {
+        file,
+        preview: previewUrl,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      };
+      if (inferUploadKind(file) === "image") {
+        newImageFiles.push(entry);
+      } else {
+        newFileFiles.push(entry);
       }
+    });
 
-      if (newFileFiles.length > 0) {
-        setFileFiles((prev) => [...prev, ...newFileFiles]);
-      }
-
-      if (newImageFiles.length === 0 && newFileFiles.length === 0) {
-        alert("Please select valid image files");
-      }
+    if (newImageFiles.length > 0) {
+      setImageFiles((prev) => [...prev, ...newImageFiles]);
     }
-  };
-
-  const handleImageUploadClick = () => {
-    imageInputRef.current?.click();
-  };
-
-  const handleFileUploadClick = () => {
-    fileInputRef.current?.click();
+    if (newFileFiles.length > 0) {
+      setFileFiles((prev) => [...prev, ...newFileFiles]);
+    }
   };
 
   const handleRemoveImage = (id: string) => {
     setImageFiles((prev) => {
-      const imageToRemove = prev.find((img) => img.id === id);
-      if (imageToRemove) {
-        URL.revokeObjectURL(imageToRemove.preview);
-      }
+      const target = prev.find((img) => img.id === id);
+      if (target) URL.revokeObjectURL(target.preview);
       return prev.filter((img) => img.id !== id);
     });
   };
+
   const handleRemoveFile = (id: string) => {
     setFileFiles((prev) => {
-      const fileToRemove = prev.find((file) => file.id === id);
-      if (fileToRemove) {
-        URL.revokeObjectURL(fileToRemove.preview);
-      }
-      return prev.filter((file) => file.id !== id);
+      const target = prev.find((f) => f.id === id);
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((f) => f.id !== id);
     });
   };
 
@@ -172,7 +148,7 @@ function InsertContentComponent({
       content.push({
         type: "image",
         data: null,
-        files: imageFiles.map((imageFile) => imageFile.file),
+        files: imageFiles.map((f) => f.file),
       });
     }
 
@@ -180,23 +156,20 @@ function InsertContentComponent({
       content.push({
         type: "file",
         data: null,
-        files: fileFiles.map((fileFile) => fileFile.file),
+        files: fileFiles.map((f) => f.file),
       });
     }
 
-    const trimmedTextContent = textContent.trim();
-    if (trimmedTextContent) {
-      if (getTextContentValidationError(trimmedTextContent)) {
+    const trimmedText = textContent.trim();
+    if (trimmedText) {
+      if (containsHtmlElements(trimmedText)) {
         setTextValidationError(
           "HTML elements are not allowed. Use Markdown syntax instead.",
         );
         return;
       }
       setTextValidationError(null);
-      content.push({
-        type: "text",
-        data: trimmedTextContent,
-      });
+      content.push({ type: "text", data: trimmedText });
     }
 
     if (content.length === 0) {
@@ -206,43 +179,21 @@ function InsertContentComponent({
     onSubmit?.(content);
   };
 
-  const handleEmptyContentCancel = () => {
-    setShowEmptyContentDialog(false);
-    onSubmit?.([]);
-  };
-
-  const handleEmptyContentContinue = () => {
-    setShowEmptyContentDialog(false);
-  };
-
   const handleClear = () => {
     setTextContent("");
     setTextValidationError(null);
-    // Clean up preview URLs
     imageFiles.forEach((img) => URL.revokeObjectURL(img.preview));
     setImageFiles([]);
-    if (imageInputRef.current) {
-      imageInputRef.current.value = "";
-    }
-    fileFiles.forEach((file) => URL.revokeObjectURL(file.preview));
+    if (imageInputRef.current) imageInputRef.current.value = "";
+    fileFiles.forEach((f) => URL.revokeObjectURL(f.preview));
     setFileFiles([]);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  };
-
-  const handleCloseOrClear = () => {
-    const hasContent =
-      textContent.trim() || imageFiles.length > 0 || fileFiles.length > 0;
-    if (hasContent) {
-      handleClear();
-    } else {
-      onClose?.();
-    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const hasContent =
-    textContent.trim() || imageFiles.length > 0 || fileFiles.length > 0;
+    Boolean(textContent.trim()) ||
+    imageFiles.length > 0 ||
+    fileFiles.length > 0;
 
   return (
     <>
@@ -253,7 +204,6 @@ function InsertContentComponent({
           </div>
         )}
 
-        {/* Text Input Section */}
         <div className="space-y-2">
           <label
             htmlFor="content-text"
@@ -267,9 +217,7 @@ function InsertContentComponent({
             value={textContent}
             onChange={(e) => {
               setTextContent(e.target.value);
-              if (textValidationError) {
-                setTextValidationError(null);
-              }
+              if (textValidationError) setTextValidationError(null);
             }}
             className="min-h-[100px] resize-none"
           />
@@ -278,6 +226,7 @@ function InsertContentComponent({
           )}
 
           <Button
+            type="button"
             onClick={handlePasteText}
             variant="secondary"
             className="cursor-pointer w-full"
@@ -287,160 +236,160 @@ function InsertContentComponent({
           </Button>
         </div>
 
-      {/* Divider */}
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground">Or</span>
-        </div>
-      </div>
+        {allowFiles && (
+          <>
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-background px-2 text-muted-foreground">
+                  Or
+                </span>
+              </div>
+            </div>
 
-      {/* Image Section */}
-      <div className="space-y-2">
-        <label className="text-sm font-medium text-foreground">
-          Image Content
-        </label>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                Image Content
+              </label>
 
-        {imageFiles.length > 0 ? (
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
-              {imageFiles.map((imageFile) => (
-                <div
-                  key={imageFile.id}
-                  className="relative border border-border rounded-md p-2 bg-card group"
-                >
+              {imageFiles.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+                    {imageFiles.map((imageFile) => (
+                      <div
+                        key={imageFile.id}
+                        className="relative border border-border rounded-md p-2 bg-card group"
+                      >
+                        <Button
+                          type="button"
+                          onClick={() => handleRemoveImage(imageFile.id)}
+                          variant="destructive"
+                          size="icon"
+                          className="absolute top-1 right-1 p-1 rounded-full cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label="Remove image"
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                        <img
+                          src={imageFile.preview}
+                          alt="Preview"
+                          className="w-full h-20 object-cover rounded"
+                        />
+                        <p className="text-xs text-muted-foreground truncate mt-1">
+                          {imageFile.file.name}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {imageFiles.length} image
+                    {imageFiles.length !== 1 ? "s" : ""} selected
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
                   <Button
-                    onClick={() => handleRemoveImage(imageFile.id)}
-                    variant="destructive"
-                    size="icon"
-                    className="absolute top-1 right-1 p-1 rounded-full cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
-                    aria-label="Remove image"
+                    type="button"
+                    onClick={handlePasteImage}
+                    variant="secondary"
+                    className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
                   >
-                    <X className="h-3 w-3" />
+                    <Clipboard />
+                    Paste Image
                   </Button>
-                  <Image
-                    src={imageFile.preview}
-                    alt="Preview"
-                    width={0}
-                    height={0}
-                    sizes="100vw"
-                    className="w-full h-20 object-cover rounded"
+                  <Button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    variant="secondary"
+                    className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
+                  >
+                    <Upload />
+                    Upload Images
+                  </Button>
+                </div>
+              )}
+
+              <Input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                multiple
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                File Content
+              </label>
+              {fileFiles.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+                  {fileFiles.map((fileItem) => (
+                    <div
+                      key={fileItem.id}
+                      className="relative border border-border rounded-md p-2 bg-card group"
+                    >
+                      <Button
+                        type="button"
+                        onClick={() => handleRemoveFile(fileItem.id)}
+                        variant="destructive"
+                        size="icon"
+                        className="absolute top-1 right-1 p-1 rounded-full cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
+                        aria-label="Remove file"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                      <FileIcon className="h-4 w-4 text-muted-foreground" />
+                      <p className="text-xs text-muted-foreground truncate mt-1">
+                        {fileItem.file.name}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    variant="secondary"
+                    className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
+                  >
+                    <Upload />
+                    Upload Files
+                  </Button>
+                  <Input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="*/*"
+                    multiple
+                    onChange={handleFileUpload}
+                    className="hidden"
                   />
-                  <p className="text-xs text-muted-foreground truncate mt-1">
-                    {imageFile.file.name}
-                  </p>
                 </div>
-              ))}
+              )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              {imageFiles.length} image{imageFiles.length !== 1 ? "s" : ""}{" "}
-              selected
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              onClick={handlePasteImage}
-              variant="secondary"
-              className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
-            >
-              <Clipboard />
-              Paste Image
-            </Button>
-            <Button
-              onClick={handleImageUploadClick}
-              variant="secondary"
-              className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
-            >
-              <Upload />
-              Upload Images
-            </Button>
-          </div>
+          </>
         )}
-
-        {/* Hidden image input */}
-        <Input
-          ref={imageInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={handleFileUpload}
-          className="hidden"
-        />
-      </div>
-
-      {/* File Section */}
-      <div className="space-y-2">
-        <label className="text-sm font-medium text-foreground">
-          File Content
-        </label>
-        {fileFiles.length > 0 ? (
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
-              {fileFiles.map((fileFiles) => (
-                <div
-                  key={fileFiles.id}
-                  className="relative border border-border rounded-md p-2 bg-card group"
-                >
-                  <Button
-                    onClick={() => handleRemoveFile(fileFiles.id)}
-                    variant="destructive"
-                    size="icon"
-                    className="absolute top-1 right-1 p-1 rounded-full cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
-                    aria-label="Remove file"
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
-
-                  <a href={fileFiles.preview} target="_blank">
-                    <FileIcon className="h-3 w-3" />
-                  </a>
-
-                  <p className="text-xs text-muted-foreground truncate mt-1">
-                    {fileFiles.file.name}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              onClick={handleFileUploadClick}
-              variant="secondary"
-              className="h-auto py-3 flex-col cursor-pointer flex items-center justify-center"
-            >
-              <Upload />
-              Upload Files
-            </Button>
-
-            {/* Hidden file input */}
-            <Input
-              ref={fileInputRef}
-              type="file"
-              accept="*/*"
-              multiple
-              onChange={handleFileUpload}
-              className="hidden"
-            />
-          </div>
-        )}
-      </div>
-
       </div>
 
       <DrawerFooter className="flex-row">
-        <Button onClick={handleSubmit} className="flex-1 cursor-pointer">
+        <Button
+          type="button"
+          onClick={handleSubmit}
+          className="flex-1 cursor-pointer"
+        >
           <Plus />
           Add Content
         </Button>
 
         <Button
-          onClick={handleCloseOrClear}
+          type="button"
+          onClick={hasContent ? handleClear : onClose}
           variant={hasContent ? "destructive" : "outline"}
-          className="cursor-pointer "
+          className="cursor-pointer"
         >
           {hasContent ? "Clear" : "Close"}
         </Button>
@@ -458,10 +407,15 @@ function InsertContentComponent({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={handleEmptyContentCancel}>
+            <AlertDialogCancel
+              onClick={() => {
+                setShowEmptyContentDialog(false);
+                onSubmit?.([]);
+              }}
+            >
               Go back to Box
             </AlertDialogCancel>
-            <AlertDialogAction onClick={handleEmptyContentContinue}>
+            <AlertDialogAction onClick={() => setShowEmptyContentDialog(false)}>
               Add Content
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -472,4 +426,3 @@ function InsertContentComponent({
 }
 
 export { InsertContentComponent };
-export type { ContentType };

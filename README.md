@@ -1,128 +1,68 @@
-# 📦 Box
+# Box
 
-> **Ephemeral storage for notes, links, and images across devices**
+Ephemeral, no-account storage for notes, links, images, and files across devices — rebuilt as a single TypeScript **Cloudflare Worker** (Hono API + React/Vite static assets), **D1** for metadata, **R2** for files, and **Turnstile** for bot protection.
 
-Box is a modern web application that provides temporary, shareable storage for your notes, links, and images. Perfect for quickly sharing content across devices or with others without permanent storage concerns.
+## Features
 
-Also I hated that I have to login to everything so each box can be password protected, so no need to create an account and then manage user sessions and all that. This way also opens it up for me to check my **Box** on any platform (security be dammed, tried making it secure read implementation of Edge functions).
+- **Markdown notes & links** with HTML stripping and one-click clipboard copy
+- **Direct-to-R2 image & file uploads** (up to 50 MB and 25 items per box)
+- **Browser-stretched optional passwords** (PBKDF2-SHA256 at 600,000 iterations in Web Crypto + peppered HMAC-SHA256 on the Worker)
+- **Opaque session cookies** (`HttpOnly`, `SameSite=Lax`) stored as SHA-256 hashes in D1
+- **Unlisted by default** with 128-bit random URLs, QR codes, and temporary 6-character **Pairing Codes** (`/open`) instead of public name search
+- **Automatic 24-hour expiry**, immediate deletion, hourly Cron cleanup, and a hard **5 GB global ceiling** to stay inside Cloudflare's free tier
+- **Static `/demo` sandbox** and Catppuccin Latte / Macchiato light & dark themes
 
-## ✨ Features
+## Local Development (Wrangler)
 
-- 🔗 **Quick Link Sharing** - Share URLs instantly across devices
-- 📝 **Text Notes** - Store and share text content temporarily  
-- 🖼️ **Image Upload** - Upload and share images with automatic cleanup
-- 📄 **File Attachments (PDF, CSV, etc.)** - Upload and share non-image files via `FileContent`
-- 🔐 **JWT Token Auth for Boxes** - After first successful password entry, an HttpOnly JWT cookie is set so you don't need to re-enter the password every time
-- ⏰ **Auto Cleanup** - Content automatically expires after 24 hours
-- 🎨 **Modern UI** - Beautiful, responsive design with dark/light mode
+```bash
+npm install
+cp .dev.vars.example .dev.vars
+npm run db:migrate:local
+npm run dev
+```
 
-## 🛠️ Tech Stack
+Open `http://localhost:8787`.
 
-- **Frontend**: Next.js 15 (App Router) + React 19 + TypeScript
-- **Backend**: Supabase (PostgreSQL + Object Storage + Deno Edge Functions)
-- **Styling**: Tailwind CSS 4 + Shadcn/ui
-- **Deployment**: Vercel (Frontend) + Supabase (Backend)
+- Local D1 and R2 are emulated by Wrangler (`.wrangler/state/`).
+- In local dev (when `R2_ACCOUNT_ID` is unset), uploads and downloads use short-lived HMAC-signed local proxy URLs backed by Miniflare R2, exercising the exact same 3-step `reserve -> PUT -> commit` protocol as production.
+- For fast React HMR while developing UI, run `npm run dev:worker` in one terminal and `npm run dev:ui` in another.
 
+### Scripts
 
+```bash
+npm run dev              # Build UI and run local Wrangler (port 8787, cron testable)
+npm run dev:worker       # Run Wrangler Worker only
+npm run dev:ui           # Run Vite HMR dev server proxying /api to :8787
+npm run build            # Build React/Vite SPA to dist/client
+npm run db:migrate:local # Apply D1 SQL migrations locally
+npm run db:migrate:remote# Apply D1 SQL migrations to production D1
+npm run typecheck        # Type-check client, Worker, and config
+npm run lint             # ESLint
+npm test                 # Vitest unit tests
+npm run deploy           # Build and deploy to Cloudflare Workers
+```
 
-## 🚀 Quick Start
+## Production Setup (Cloudflare Free Tier)
 
-### Prerequisites
-
-- Node.js 20.9+
-- npm
-- Supabase account or Supabase CLI
-
-### Installation
-
-1. **Clone the repository**
+1. Create a Cloudflare account and enable **R2** (requires a payment method on file; the app enforces a 5 GB ceiling in code well under the 10 GB-month free tier).
+2. Create the D1 database and R2 bucket:
    ```bash
-   git clone git@github.com:saifuddm/box.git
-   cd box
+   npx wrangler d1 create box-db
+   npx wrangler r2 bucket create box-objects
    ```
-
-2. **Install dependencies**
+   Put the returned `database_id` into `wrangler.jsonc`.
+3. Add a **1-day expiration lifecycle rule** (and 1-day incomplete multipart upload abort rule) on `box-objects` as a safety backstop behind the hourly Cron Trigger.
+4. Create a Turnstile widget and put its site key into `wrangler.jsonc` (`vars.TURNSTILE_SITE_KEY`).
+5. Create an R2 API token (`Object Read & Write` scoped to `box-objects`) and set Worker secrets:
    ```bash
-   npm install
+   npx wrangler secret put SERVER_PEPPER
+   npx wrangler secret put TURNSTILE_SECRET_KEY
+   npx wrangler secret put R2_ACCOUNT_ID
+   npx wrangler secret put R2_ACCESS_KEY_ID
+   npx wrangler secret put R2_SECRET_ACCESS_KEY
    ```
-
-3. **Set up Supabase**
-   - Create a new Supabase project 
-   - Run the migrations in `supabase/migrations/`
-   - Set up the storage bucket for `image-content`
- - OR 
-   - `npx supabase start` for local
-
-4. **Environment Variables**
-   Create a `.env.local` file:
-   ```env
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   BOX_TOKEN_SECRET=your_random_long_secret
-   ```
-   - Also set `BOX_TOKEN_SECRET` for your Supabase Edge Functions environment (used by token verification).
-
-5. **Deploy Edge Functions**
+6. Apply migrations and deploy:
    ```bash
-   npx supabase functions deploy
+   npm run db:migrate:remote
+   npm run deploy
    ```
-
-6. **Run the development server**
-   ```bash
-   npm run dev
-   ```
-
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-
-## 🗄️ Database
-
-The application uses three main tables and one view:
-- `Box` - Container for all content with auto-expiry
-- `TextContent` - Text notes and links
-- `ImageContent` - Uploaded images with storage references
-- `FileContent` - Uploaded files (e.g., PDF, CSV) with storage references
-- `PublicBox` (View) - View of `Box` but without the password_hash column
-
-Content table selects are restricted to `service_role` — content is only served through Edge Functions after JWT verification.
-
-
-## 🔧 Edge Functions
-
-- **box-cleanup** - Automatically removes expired boxes and associated files every 24 hours
-- **create-box** - Creates a box and if a password is given the edge function will hash it.
-- **box-auth** - Validates a box's password (if protected). Used by the Next.js API route to issue a short-lived JWT and set it as an HttpOnly cookie.
-- **get-box-content** - Returns content for a box after verifying a short‑lived JWT (or password during initial auth). Supports `TextContent`, `ImageContent`, and `FileContent`.
-- **get-storage-content** - Get the images from the main bucket, (should also have the same protections as `get-box-content` but I got lazy)
-- **upload-content** - Uploads images and files, creating entries in `ImageContent` or `FileContent` as appropriate.
-
-
-## Environment Variables
-
-- `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` — public Supabase config
-- `SUPABASE_NEXTJS_SERVICE_ROLE_KEY` — server-only, used for upload validation
-- `BOX_TOKEN_SECRET` — JWT signing secret, shared between Next.js API routes and Edge Functions
-
-
-
-
-
-## Auth Flow (no user accounts)
-
-1. User enters box password → `POST /api/box-auth` → calls `box-auth` Edge Function (validates against SHA-256 hash)
-2. On success, Next.js API issues HS256 JWT (`scope: "box:read-write"`, `sub: boxId`) signed with `BOX_TOKEN_SECRET`
-3. JWT stored in HttpOnly cookie `box_token_{boxId}` (1h or 24h expiry)
-4. Subsequent requests validated via JWT in cookie
-
-## Content Upload Flow
-
-- Text: validated for no raw HTML (via `unified`/`remark-parse`), inserted directly into `TextContent` table
-- Images/Files: uploaded to Supabase Storage buckets (`image-content`, `file-content`), metadata stored in `ImageContent`/`FileContent` tables
-- Storage access uses signed URLs issued by `get-storage-content` Edge Function
-
-## 🙏 Acknowledgments
-
-- Built with [Next.js](https://nextjs.org/)
-- Powered by [Supabase](https://supabase.com/)
-- UI components from [Shadcn](https://ui.shadcn.com/)
-- Styled with [Tailwind CSS](https://tailwindcss.com/)

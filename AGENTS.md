@@ -4,49 +4,33 @@ This file provides guidance when working with code in this repository.
 
 ## Project Snapshot
 
-Box is an ephemeral storage web app for notes, links, and files across devices. No user accounts — each box can be password-protected individually with JWT-based session persistence. Content auto-expires after set time hours.
-box creation is intentionally public/anonymous by design. The whole point is no user accounts, anyone can create a box.
+Box is an ephemeral, no-account storage app for notes, links, images, and files across devices. Boxes stay unlisted with 128-bit random IDs, optional browser-stretched passwords, temporary 6-character pairing codes, and 24-hour auto-expiry.
+
+## Stack
+
+- **Worker & API:** Hono + TypeScript on Cloudflare Workers (`worker/`)
+- **UI:** React 19 + Vite + Tailwind CSS 4 + Shadcn/ui served via Workers Static Assets (`src/`)
+- **Database:** Cloudflare D1 SQLite (`migrations/`)
+- **Object Storage:** Cloudflare R2 (`box-objects`) via 3-step presigned uploads (`aws4fetch` in production, HMAC-signed local R2 proxy in local Wrangler dev)
+- **Bot Protection:** Cloudflare Turnstile (bypassable in local dev via `TURNSTILE_BYPASS=true` in `.dev.vars`)
 
 ## Commands
 
 ```bash
-npm run dev        # Next.js dev server on port 3000
-npm run build      # Production build
-npm run lint       # ESLint
-npm start          # Start production server
+npm run db:migrate:local   # Apply D1 migrations locally
+npm run dev                # Build UI and start Wrangler on port 8787
+npm run build              # Build Vite SPA to dist/client
+npm run typecheck          # Type-check client, Worker, and Vite config
+npm run lint               # ESLint
+npm test                   # Vitest unit tests
+npm run deploy             # Build and deploy Worker + Static Assets
 ```
 
-Supabase (backend):
-```bash
-npx supabase start              # Local Supabase instance
-npx supabase functions deploy   # Deploy all Edge Functions
-npx supabase db push            # Apply migrations
-```
+## Key Directories
 
-### Key Directories
-
-- `src/app/api/` — Next.js API routes (box-auth, upload-content, storage-content)
-- `src/app/[id]/` — Box view page (password gate, content display)
-- `src/components/content/` — Content renderers (TextContent, ImageContent, FileContent)
-- `src/utils/supabase/` — Supabase client setup (browser, server, middleware) + generated types
-- `src/lib/markdown.ts` — HTML-in-markdown validation
-- `supabase/functions/` — Deno Edge Functions (create-box, box-auth, get-box-content, get-storage-content, box-cleanup, tutorial-box)
-- `supabase/migrations/` — SQL migrations
-
-<!-- BEGIN:nextjs-agent-rules -->
-
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+- `worker/` — Cloudflare Worker entry (`index.ts`), crypto helpers (`crypto.ts`), R2 presigning & local proxy (`storage.ts`), Turnstile/rate limits/sessions/HTML validation (`security.ts`), hourly cleanup (`cleanup.ts`), types & limits (`types.ts`)
+- `migrations/` — D1 SQL migrations (`0001_initial.sql`)
+- `src/pages/` — SPA routes (`HomePage`, `CreatePage`, `OpenCodePage`, `BoxPage`, `DemoPage`, `AboutPage`, `WhyPage`)
+- `src/components/` — UI components, content cards (`TextContent`, `ImageContent`, `FileContent`), `PasswordDialog`, `PairingCodeButton`, `TurnstileWidget`, `ThemeProvider`
+- `src/lib/` — API client (`api.ts`), browser PBKDF2-SHA256 (`crypto.ts`), Markdown HTML check (`markdown.ts`), quick-box name/password generators (`quick-box-names.ts`)
+- `tests/` — Vitest unit tests (`worker-logic.test.ts`)

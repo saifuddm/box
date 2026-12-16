@@ -1,5 +1,3 @@
-"use client";
-import React from "react";
 import { Button } from "./ui/button";
 import { ShareIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -12,22 +10,19 @@ interface BoxShareButtonProps {
 
 function BoxShareButton({ boxName, boxId }: BoxShareButtonProps) {
   function handleShare(): void {
+    const url = `${window.location.origin}/${boxId}`;
     const shareData = {
       title: `${boxName} - Box`,
       text: `Check out this box: ${boxName}`,
-      url: `${window.location.origin}/${boxId}`,
+      url,
     };
 
-    // Check if the Web Share API is available
     if (navigator.share) {
-      navigator.share(shareData).catch((error) => {
-        console.error("Error sharing:", error);
-        // Fallback to clipboard if share fails
-        fallbackToClipboard(shareData.url);
+      navigator.share(shareData).catch(() => {
+        fallbackToClipboard(url);
       });
     } else {
-      // Fallback to clipboard
-      fallbackToClipboard(shareData.url);
+      fallbackToClipboard(url);
     }
   }
 
@@ -37,15 +32,13 @@ function BoxShareButton({ boxName, boxId }: BoxShareButtonProps) {
         .writeText(url)
         .then(() => {
           toast("Box link copied to clipboard", {
-            description: "Share with your friends",
+            description: "Share with your other devices or friends",
           });
           toast(<QRCodeSVG value={url} size={160} />, {
             duration: 6000,
           });
         })
-        .catch((error) => {
-          console.error("Failed to copy link:", error);
-          // Fallback for older browsers
+        .catch(() => {
           fallbackCopyToClipboard(url);
         });
     } else {
@@ -54,7 +47,6 @@ function BoxShareButton({ boxName, boxId }: BoxShareButtonProps) {
   }
 
   function fallbackCopyToClipboard(url: string): void {
-    // Create a temporary textarea element
     const textArea = document.createElement("textarea");
     textArea.value = url;
     textArea.style.position = "fixed";
@@ -66,8 +58,9 @@ function BoxShareButton({ boxName, boxId }: BoxShareButtonProps) {
 
     try {
       document.execCommand("copy");
+      toast("Box link copied to clipboard");
     } catch (error) {
-      console.error("Failed to copy link (fallback method):", error);
+      console.error("Failed to copy link:", error);
     }
 
     document.body.removeChild(textArea);
@@ -79,6 +72,7 @@ function BoxShareButton({ boxName, boxId }: BoxShareButtonProps) {
       className="cursor-pointer"
       size="lg"
       onClick={handleShare}
+      aria-label="Share box link and QR code"
     >
       <ShareIcon />
     </Button>

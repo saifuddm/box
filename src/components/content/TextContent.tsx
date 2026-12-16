@@ -1,5 +1,3 @@
-"use client";
-import React from "react";
 import { Button } from "../ui/button";
 import { ClipboardIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -12,8 +10,8 @@ interface TextContentProps {
   id: string;
   content: string;
   className?: string;
-  // type?: "text" | "link";
 }
+
 function fallbackCopyToClipboard(text: string): void {
   const textArea = document.createElement("textarea");
   textArea.value = text;
@@ -33,12 +31,7 @@ function fallbackCopyToClipboard(text: string): void {
   }
 }
 
-function TextContent({
-  id,
-  content,
-  className,
-  //type = "text",
-}: TextContentProps) {
+function TextContent({ id, content, className }: TextContentProps) {
   return (
     <div
       id={id}
@@ -48,15 +41,6 @@ function TextContent({
       )}
     >
       <div className="overflow-y-auto">
-        {/* {type === "link" ? (
-          <a
-            href={content}
-            target="_blank"
-            className="text-card-foreground hover:text-primary transition-colors underline underline-offset-4"
-          >
-            {content}
-          </a>
-        ) : ( */}
         <div
           className={cn(
             "prose prose-sm text-card-foreground dark:prose-invert",
@@ -78,16 +62,13 @@ function TextContent({
           variant="outline"
           size="icon"
           className="cursor-pointer hover:text-primary transition-colors"
+          aria-label="Copy text"
           onClick={() => {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard
                 .writeText(content)
-                .then(() => {
-                  toast("Copied to clipboard");
-                })
-                .catch(() => {
-                  fallbackCopyToClipboard(content);
-                });
+                .then(() => toast("Copied to clipboard"))
+                .catch(() => fallbackCopyToClipboard(content));
             } else {
               fallbackCopyToClipboard(content);
             }

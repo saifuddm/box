@@ -82,6 +82,7 @@ export async function copyImageToClipboard(
         onSuccess?.();
         return true;
       } catch {
+        // Fall through to canvas conversion
       }
     }
 

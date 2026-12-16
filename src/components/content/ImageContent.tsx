@@ -1,79 +1,70 @@
-"use client";
-import { ClipboardIcon, Loader2 } from "lucide-react";
-import React, { useEffect, useState, useCallback } from "react";
+import { ClipboardIcon, DownloadIcon, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
-import Image from "next/image";
 import { toast } from "sonner";
 import {
   copyImageToClipboard,
   getMobileClipboardInfo,
 } from "@/utils/imageClipboard";
+import { formatBytes, getItemSignedUrl } from "@/lib/api";
 
 interface ImageContentProps {
   boxId: string;
   id: string;
-  src: string;
-  alt: string;
-  fromSupabase?: boolean;
+  filename: string;
+  sizeBytes: number;
+  localPreviewUrl?: string;
 }
 
 function ImageContent({
   boxId,
   id,
-  src,
-  alt,
-  fromSupabase,
+  filename,
+  sizeBytes,
+  localPreviewUrl,
 }: ImageContentProps) {
-  const [sourceUrl, setSourceUrl] = useState<string>(src);
-  const [isLoading, setIsLoading] = useState(true);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(
+    localPreviewUrl ?? null,
+  );
+  const [isLoading, setIsLoading] = useState(!localPreviewUrl);
   const [error, setError] = useState<string | null>(null);
   const [isCopying, setIsCopying] = useState(false);
 
-  const getSignedUrl = useCallback(async () => {
-    try {
-      const response = await fetch("/api/storage-content", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boxId, path: src, uploadType: "image" }),
+  useEffect(() => {
+    if (localPreviewUrl) return;
+    let active = true;
+
+    getItemSignedUrl(boxId, id)
+      .then((signed) => {
+        if (!active) return;
+        setSourceUrl(signed.url);
+        setError(null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setError("Error getting picture. Please try again.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
       });
-      const payload = await response.json();
 
-      if (!response.ok) {
-        throw new Error(payload?.error || "Failed to fetch signed URL");
-      }
-
-      setSourceUrl(payload.signedUrl);
-    } catch (error) {
-      console.error("Error getting signed URL:", error);
-      setError(`Error getting picture. Please try again.`);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [boxId, src]);
+    return () => {
+      active = false;
+    };
+  }, [boxId, id, localPreviewUrl]);
 
   async function handleCopyImage() {
+    if (!sourceUrl) return;
     setIsCopying(true);
-
-    // Check mobile clipboard capabilities
     const clipboardInfo = getMobileClipboardInfo();
-
-    if (clipboardInfo.requiresHttps) {
-      console.warn("HTTPS required for clipboard operations on mobile");
-    }
 
     try {
       await copyImageToClipboard(sourceUrl, {
-        onSuccess: () => {
-          toast("Image copied to clipboard");
-        },
-        onError: (error) => {
-          console.error("Copy failed:", error.message);
-        },
-        onFallback: () => {
+        onSuccess: () => toast("Image copied to clipboard"),
+        onFallback: () =>
           toast("Image URL copied to clipboard", {
             description: "Paste the link to share the image",
-          });
-        },
+          }),
       });
     } catch {
       toast.error("Failed to copy", {
@@ -87,40 +78,40 @@ function ImageContent({
     }
   }
 
-  useEffect(() => {
-    if (fromSupabase && sourceUrl === src) {
-      // Only call getSignedUrl if we haven't already fetched a signed URL
-      getSignedUrl();
-    } else if (!fromSupabase) {
-      setIsLoading(false);
+  async function handleDownload() {
+    try {
+      const signed = await getItemSignedUrl(boxId, id, { download: true });
+      const anchor = document.createElement("a");
+      anchor.href = signed.url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      toast.error("Could not download image");
     }
-  }, [fromSupabase, getSignedUrl, src, sourceUrl]);
+  }
 
   return (
     <div id={id} className="bg-card border border-border rounded-md p-2 h-min">
       <div className="overflow-y-auto relative">
-        {isLoading && fromSupabase ? (
+        {isLoading ? (
           <div className="flex justify-center items-center h-32 bg-muted rounded">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
-        ) : error ? (
+        ) : error || !sourceUrl ? (
           <div className="flex justify-center items-center h-32 bg-muted rounded">
-            <p className="text-sm text-destructive text-center px-4">{error}</p>
+            <p className="text-sm text-destructive text-center px-4">
+              {error || "Image unavailable"}
+            </p>
           </div>
         ) : (
           <div className="relative w-full h-auto">
-            <Image
+            <img
               src={sourceUrl}
-              alt={alt}
-              width={0}
-              height={0}
-              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-              className="object-cover w-full h-auto"
-              onLoad={() => {
-                if (fromSupabase) {
-                  setIsLoading(false);
-                }
-              }}
+              alt={filename}
+              loading="lazy"
+              className="object-cover w-full h-auto rounded"
               onError={() =>
                 setError("Error loading picture. Please try again.")
               }
@@ -128,20 +119,36 @@ function ImageContent({
           </div>
         )}
       </div>
-      <div className="flex justify-between mt-2">
-        <Button
-          variant="outline"
-          size="icon"
-          className="cursor-pointer hover:text-primary transition-colors"
-          onClick={handleCopyImage}
-          disabled={isCopying || isLoading || error !== null}
-        >
-          {isCopying ? (
-            <Loader2 className=" animate-spin" />
-          ) : (
-            <ClipboardIcon />
-          )}
-        </Button>
+      <div className="flex items-center justify-between mt-2 gap-2">
+        <div className="flex gap-1.5">
+          <Button
+            variant="outline"
+            size="icon"
+            className="cursor-pointer hover:text-primary transition-colors"
+            onClick={handleCopyImage}
+            disabled={isCopying || isLoading || error !== null}
+            aria-label="Copy image"
+          >
+            {isCopying ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <ClipboardIcon />
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="cursor-pointer hover:text-primary transition-colors"
+            onClick={handleDownload}
+            disabled={isLoading || error !== null}
+            aria-label="Download image"
+          >
+            <DownloadIcon />
+          </Button>
+        </div>
+        <span className="text-xs text-muted-foreground truncate">
+          {filename} ({formatBytes(sizeBytes)})
+        </span>
       </div>
     </div>
   );
