@@ -27,8 +27,6 @@
     "crons": ["0 * * * *"]
   },
   "vars": {
-    // Cloudflare's official always-pass test key for local development.
-    // Replace with your real Turnstile widget site key before deploying.
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGzj2z-REDGwPITW"
   }
 }
