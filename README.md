@@ -1,66 +1,128 @@
-# Box
+<p align="center">
+  <img src="public/box.svg" alt="Box logo" width="96" height="96" />
+</p>
 
-Ephemeral, no-account storage for notes, links, images, and files across devices — rebuilt as a single TypeScript **Cloudflare Worker** (Hono API + React/Vite static assets), **D1** for metadata, and **R2** for files.
+<h1 align="center">Box</h1>
+
+<p align="center">
+  Short-lived, no-account boxes for moving notes, links, images, and files between devices.
+</p>
+
+<p align="center">
+  <a href="https://box.saifuddm.work"><strong>Try it live</strong></a> ·
+  <a href="https://box.saifuddm.work/demo">Demo</a> ·
+  <a href="#self-hosting">Self-host</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/saifuddm/box/actions/workflows/deploy.yml"><img alt="Build" src="https://github.com/saifuddm/box/actions/workflows/deploy.yml/badge.svg" /></a>
+  <a href="https://github.com/saifuddm/box/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/saifuddm/box" /></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/saifuddm/box" /></a>
+</p>
+
+---
+
+Box is for the moments when you need to get something from your phone to a library computer, or share a grocery list with family, without signing in to anything. Create a box, drop things in, open it on another device with a link, QR code, or 6-character pairing code, and it deletes itself after 24 hours.
 
 ## Features
 
-- **Markdown notes & links** with HTML stripping and one-click clipboard copy
-- **Direct-to-R2 image & file uploads** (up to 50 MB and 25 items per box)
-- **Browser-stretched optional passwords** (PBKDF2-SHA256 at 600,000 iterations in Web Crypto + peppered HMAC-SHA256 on the Worker)
-- **Opaque session cookies** (`HttpOnly`, `SameSite=Lax`) stored as SHA-256 hashes in D1
-- **Unlisted by default** with 128-bit random URLs, QR codes, and temporary 6-character **Pairing Codes** (`/open`) instead of public name search
-- **Automatic 24-hour expiry**, immediate deletion, hourly Cron cleanup, and a hard **5 GB global ceiling** to stay inside Cloudflare's free tier
-- **Static `/demo` sandbox** and Catppuccin Latte / Macchiato light & dark themes
+- **Notes and links** in Markdown, with one-click copy to the clipboard.
+- **Images and files** up to 50 MB and 25 items per box, uploaded straight from the browser to object storage.
+- **Optional passwords**, stretched in the browser with PBKDF2-SHA256 (600,000 iterations) and peppered again on the server. The server never sees the raw password.
+- **Unlisted by default.** Boxes live at 128-bit random URLs. There is no public search; open a box on another device with its QR code or a pairing code that expires in 10 minutes.
+- **Automatic 24-hour expiry**, plus manual deletion and an hourly cleanup job.
+- **Free-tier friendly.** A hard 5 GB global storage ceiling keeps a deployment inside Cloudflare's free R2 allowance.
+- Light and dark themes (Catppuccin Latte and Macchiato) and a static `/demo` sandbox.
 
-## Local Development (Wrangler)
+## How it works
+
+Box is one Cloudflare Worker that serves both the API and the web app.
+
+| Part | Technology |
+| --- | --- |
+| API | [Hono](https://hono.dev) on Cloudflare Workers (`worker/`) |
+| Web app | React 19, Vite, Tailwind CSS 4, and shadcn/ui, served as Workers Static Assets (`src/`) |
+| Metadata | Cloudflare D1 (SQLite), schema in `migrations/` |
+| Files | Cloudflare R2, written with presigned URLs |
+
+Uploads follow three steps: the browser **reserves** space through the API, **PUTs** the file directly to R2 with a short-lived presigned URL, then **commits** the item. The Worker never streams file bytes in production, and the reservation step enforces per-box and global quotas before any upload starts.
+
+Sessions use opaque `HttpOnly`, `SameSite=Lax` cookies stored as SHA-256 hashes in D1. Box creation, uploads, password attempts, and pairing-code lookups are rate limited. See [`worker/types.ts`](worker/types.ts) for every limit.
+
+## Local development
+
+You need Node.js 24 or newer. Wrangler emulates D1 and R2 locally, so you do not need a Cloudflare account.
 
 ```bash
+git clone https://github.com/saifuddm/box.git
+cd box
 npm install
 cp .dev.vars.example .dev.vars
 npm run db:migrate:local
 npm run dev
 ```
 
-Open `http://localhost:8787`.
+Open http://localhost:8787.
 
-- Local D1 and R2 are emulated by Wrangler (`.wrangler/state/`).
-- In local dev (when `R2_ACCOUNT_ID` is unset), uploads and downloads use short-lived HMAC-signed local proxy URLs backed by Miniflare R2, exercising the exact same 3-step `reserve -> PUT -> commit` protocol as production.
-- For fast React HMR while developing UI, run `npm run dev:worker` in one terminal and `npm run dev:ui` in another.
+When `R2_ACCOUNT_ID` is unset, uploads and downloads go through short-lived HMAC-signed proxy URLs on the local Worker. They follow the same reserve, PUT, and commit steps as production. For hot reloading while working on the UI, run `npm run dev:worker` and `npm run dev:ui` in two terminals.
 
-### Scripts
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Build the UI and start Wrangler on port 8787 with cron testing enabled |
+| `npm run dev:worker` | Start only the Worker |
+| `npm run dev:ui` | Start the Vite dev server, proxying `/api` to port 8787 |
+| `npm run build` | Build the web app into `dist/client` |
+| `npm run typecheck` | Type-check the web app, Worker, and config |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run the Vitest unit tests |
+| `npm run db:migrate:local` | Apply D1 migrations to the local database |
+| `npm run db:migrate:remote` | Apply D1 migrations to the production database |
+| `npm run deploy` | Build and deploy to Cloudflare |
 
-```bash
-npm run dev              # Build UI and run local Wrangler (port 8787, cron testable)
-npm run dev:worker       # Run Wrangler Worker only
-npm run dev:ui           # Run Vite HMR dev server proxying /api to :8787
-npm run build            # Build React/Vite SPA to dist/client
-npm run db:migrate:local # Apply D1 SQL migrations locally
-npm run db:migrate:remote# Apply D1 SQL migrations to production D1
-npm run typecheck        # Type-check client, Worker, and config
-npm run lint             # ESLint
-npm test                 # Vitest unit tests
-npm run deploy           # Build and deploy to Cloudflare Workers
-```
+## Self-hosting
 
-## Production Setup (Cloudflare Free Tier)
+Box runs on Cloudflare's free tier. R2 requires a payment method on file, but the 5 GB ceiling keeps usage well under the free 10 GB-month allowance.
 
-1. Create a Cloudflare account and enable **R2** (requires a payment method on file; the app enforces a 5 GB ceiling in code well under the 10 GB-month free tier).
-2. Create the D1 database and R2 bucket:
+1. Create the database and bucket:
+
    ```bash
    npx wrangler d1 create box-db
    npx wrangler r2 bucket create box-objects
    ```
-   Put the returned `database_id` into `wrangler.jsonc`.
-3. Add a **1-day expiration lifecycle rule** (and 1-day incomplete multipart upload abort rule) on `box-objects` as a safety backstop behind the hourly Cron Trigger.
-4. Create an R2 API token (`Object Read & Write` scoped to `box-objects`) and set Worker secrets:
+
+2. Replace `database_id` in [`wrangler.jsonc`](wrangler.jsonc) with the ID the first command printed.
+3. On the `box-objects` bucket, add a lifecycle rule that deletes objects after 1 day and aborts incomplete multipart uploads after 1 day. This backs up the hourly cleanup job.
+4. Create an R2 API token with **Object Read & Write** access to `box-objects`, then set the Worker secrets. `SERVER_PEPPER` should be 32 random bytes, for example from `openssl rand -base64 32`.
+
    ```bash
    npx wrangler secret put SERVER_PEPPER
    npx wrangler secret put R2_ACCOUNT_ID
    npx wrangler secret put R2_ACCESS_KEY_ID
    npx wrangler secret put R2_SECRET_ACCESS_KEY
    ```
+
 5. Apply migrations and deploy:
+
    ```bash
    npm run db:migrate:remote
    npm run deploy
    ```
+
+`wrangler.jsonc` sets `workers_dev` to `false`, so add a [custom domain or route](https://developers.cloudflare.com/workers/configuration/routing/) to reach your Worker, or set it to `true` to use a `workers.dev` URL.
+
+### Deploying from GitHub Actions
+
+The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull request and deploys every push to `main`. In a fork, create a `production` environment with a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable, and change the `github.repository` check on the deploy job to your repository.
+
+## Releases
+
+Releases follow [semantic versioning](https://semver.org). Pushing a `v*` tag runs the full check suite and publishes a [GitHub release](https://github.com/saifuddm/box/releases) with generated notes. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for the steps.
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and report security problems privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © Murtaza Saifuddin
