@@ -21,6 +21,10 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/saifuddm/box" /></a>
 </p>
 
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Creating a box, adding a Markdown grocery list and a photo, then getting a pairing code to open it on another device" width="900" />
+</p>
+
 ---
 
 Box is for the moments when you need to get something from your phone to a library computer, or share a grocery list with family, without signing in to anything. Create a box, drop things in, open it on another device with a link, QR code, or 6-character pairing code, and it deletes itself after 24 hours.
@@ -34,6 +38,38 @@ Box is for the moments when you need to get something from your phone to a libra
 - **Automatic 24-hour expiry**, plus manual deletion and an hourly cleanup job.
 - **Free-tier friendly.** A hard 5 GB global storage ceiling keeps a deployment inside Cloudflare's free R2 allowance.
 - Light and dark themes (Catppuccin Latte and Macchiato) and a static `/demo` sandbox.
+
+## Screenshots
+
+Screenshots follow your GitHub theme.
+
+<table>
+  <tr>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/home-dark.png" />
+        <img src="docs/media/home-light.png" alt="Box home page" />
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/box-dark.png" />
+        <img src="docs/media/box-light.png" alt="A box holding a Markdown checklist and a photo, with its expiry countdown and storage usage" />
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/pair-dark.png" />
+        <img src="docs/media/pair-light.png" alt="Pairing code dialog for opening the box on another device" />
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">Start a box in one click</td>
+    <td align="center">Notes, photos, and files in one place</td>
+    <td align="center">Open it anywhere with a pairing code</td>
+  </tr>
+</table>
 
 ## How it works
 
