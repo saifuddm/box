@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import {
   AlertDialog,
@@ -15,8 +15,7 @@ import type { CheckedState } from "@radix-ui/react-checkbox";
 import { Label } from "@/components/ui/label";
 import { Loader2Icon } from "lucide-react";
 import { deriveAuthKey } from "@/lib/crypto";
-import { getAppConfig, unlockBox, type AppConfig } from "@/lib/api";
-import { TurnstileWidget } from "./TurnstileWidget";
+import { unlockBox } from "@/lib/api";
 
 interface PasswordDialogProps {
   boxId: string;
@@ -36,23 +35,10 @@ export default function PasswordDialog({
   const [rememberPassword, setRememberPassword] = useState<CheckedState>(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [turnstileReset, setTurnstileReset] = useState(0);
-
-  useEffect(() => {
-    getAppConfig()
-      .then(setConfig)
-      .catch(() => {});
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password) return;
-    if (config?.turnstileRequired && !turnstileToken) {
-      setErrorMessage("Please complete the human verification check.");
-      return;
-    }
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -63,7 +49,6 @@ export default function PasswordDialog({
         boxId,
         authKey,
         remember: rememberPassword === true,
-        turnstileToken,
       });
       onUnlocked();
     } catch (err) {
@@ -72,7 +57,6 @@ export default function PasswordDialog({
           ? err.message
           : "Authentication failed. Please try again.",
       );
-      setTurnstileReset((n) => n + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -117,15 +101,6 @@ export default function PasswordDialog({
             />
             <Label htmlFor="remember">Remember password for 24 hours</Label>
           </div>
-
-          {config && (
-            <TurnstileWidget
-              siteKey={config.turnstileSiteKey}
-              required={config.turnstileRequired}
-              onToken={setTurnstileToken}
-              resetSignal={turnstileReset}
-            />
-          )}
 
           <AlertDialogFooter>
             <Button

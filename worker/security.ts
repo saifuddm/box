@@ -13,53 +13,6 @@ export function getClientIp(request: Request): string {
   return "127.0.0.1";
 }
 
-export async function verifyTurnstile(
-  env: Env,
-  token: string | undefined | null,
-  ip: string,
-): Promise<{ ok: boolean; error?: string }> {
-  if (env.TURNSTILE_BYPASS === "true") {
-    return { ok: true };
-  }
-
-  if (!env.TURNSTILE_SECRET_KEY) {
-    return { ok: false, error: "Turnstile secret is not configured" };
-  }
-
-  if (!token || typeof token !== "string") {
-    return { ok: false, error: "Please complete the human verification check" };
-  }
-
-  try {
-    const form = new URLSearchParams();
-    form.set("secret", env.TURNSTILE_SECRET_KEY);
-    form.set("response", token);
-    form.set("remoteip", ip);
-
-    const res = await fetch(
-      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: form.toString(),
-      },
-    );
-
-    if (!res.ok) {
-      return { ok: false, error: "Human verification service unavailable" };
-    }
-
-    const data = (await res.json()) as { success?: boolean };
-    if (!data.success) {
-      return { ok: false, error: "Human verification failed. Please retry." };
-    }
-
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "Could not verify human check" };
-  }
-}
-
 export async function consumeRateLimit(
   db: D1Database,
   key: string,

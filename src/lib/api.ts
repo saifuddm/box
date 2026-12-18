@@ -1,15 +1,3 @@
-export interface AppConfig {
-  turnstileSiteKey: string;
-  turnstileRequired: boolean;
-  limits: {
-    maxBoxBytes: number;
-    maxItemsPerBox: number;
-    maxNoteBytes: number;
-    boxTtlSeconds: number;
-    pairingCodeTtlSeconds: number;
-  };
-}
-
 export interface BoxMeta {
   id: string;
   name: string;
@@ -70,22 +58,10 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return payload as T;
 }
 
-let cachedConfig: Promise<AppConfig> | null = null;
-
-export function getAppConfig(): Promise<AppConfig> {
-  if (!cachedConfig) {
-    cachedConfig = fetch("/api/config").then((res) =>
-      parseResponse<AppConfig>(res),
-    );
-  }
-  return cachedConfig;
-}
-
 export async function createBox(params: {
   name: string;
   passSalt?: string | null;
   authKey?: string | null;
-  turnstileToken?: string | null;
 }): Promise<{
   id: string;
   name: string;
@@ -115,7 +91,6 @@ export async function unlockBox(params: {
   boxId: string;
   authKey: string;
   remember: boolean;
-  turnstileToken?: string | null;
 }): Promise<{ authenticated: boolean }> {
   const res = await fetch(
     `/api/boxes/${encodeURIComponent(params.boxId)}/unlock`,
@@ -125,7 +100,6 @@ export async function unlockBox(params: {
       body: JSON.stringify({
         authKey: params.authKey,
         remember: params.remember,
-        turnstileToken: params.turnstileToken,
       }),
     },
   );
@@ -264,7 +238,6 @@ export async function createPairingCode(
 
 export async function resolvePairingCode(params: {
   code: string;
-  turnstileToken?: string | null;
 }): Promise<{ boxId: string; name: string; passwordProtected: boolean }> {
   const res = await fetch("/api/pair/resolve", {
     method: "POST",

@@ -1,14 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { HomeIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TurnstileWidget } from "@/components/TurnstileWidget";
-import {
-  addTextItem,
-  createBox,
-  getAppConfig,
-  type AppConfig,
-} from "@/lib/api";
+import { addTextItem, createBox } from "@/lib/api";
 import {
   deriveAuthKey,
   generateSaltHex,
@@ -28,25 +22,8 @@ export default function CreatePage() {
     "form" | "quick-public" | "quick-protected" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [turnstileReset, setTurnstileReset] = useState(0);
-
-  useEffect(() => {
-    getAppConfig()
-      .then(setConfig)
-      .catch(() => {});
-  }, []);
 
   const isLoading = loadingMode !== null;
-
-  const ensureTurnstile = (): boolean => {
-    if (config?.turnstileRequired && !turnstileToken) {
-      setError("Please complete the human verification check first.");
-      return false;
-    }
-    return true;
-  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -65,8 +42,6 @@ export default function CreatePage() {
       return;
     }
 
-    if (!ensureTurnstile()) return;
-
     setLoadingMode("form");
     try {
       let passSalt: string | null = null;
@@ -81,7 +56,6 @@ export default function CreatePage() {
         name: trimmedName,
         passSalt,
         authKey,
-        turnstileToken,
       });
 
       navigate(`/${created.id}`);
@@ -91,7 +65,6 @@ export default function CreatePage() {
           ? err.message
           : "Failed to create box. Please try again.",
       );
-      setTurnstileReset((n) => n + 1);
     } finally {
       setLoadingMode(null);
     }
@@ -99,7 +72,6 @@ export default function CreatePage() {
 
   const handleQuickCreate = async (passwordProtected: boolean) => {
     setError(null);
-    if (!ensureTurnstile()) return;
 
     setLoadingMode(passwordProtected ? "quick-protected" : "quick-public");
     try {
@@ -118,7 +90,6 @@ export default function CreatePage() {
         name: generatedName,
         passSalt,
         authKey,
-        turnstileToken,
       });
 
       if (generatedPassword) {
@@ -135,7 +106,6 @@ export default function CreatePage() {
           ? err.message
           : "Failed to create box. Please try again.",
       );
-      setTurnstileReset((n) => n + 1);
     } finally {
       setLoadingMode(null);
     }
@@ -201,15 +171,6 @@ export default function CreatePage() {
             keys are stretched in your browser before leaving your device.
           </p>
         </div>
-
-        {config && (
-          <TurnstileWidget
-            siteKey={config.turnstileSiteKey}
-            required={config.turnstileRequired}
-            onToken={setTurnstileToken}
-            resetSignal={turnstileReset}
-          />
-        )}
 
         <div className="flex flex-col items-center gap-3 sm:flex-row flex-wrap">
           <Button type="submit" className="cursor-pointer" disabled={isLoading}>

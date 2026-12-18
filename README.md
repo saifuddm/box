@@ -1,6 +1,6 @@
 # Box
 
-Ephemeral, no-account storage for notes, links, images, and files across devices — rebuilt as a single TypeScript **Cloudflare Worker** (Hono API + React/Vite static assets), **D1** for metadata, **R2** for files, and **Turnstile** for bot protection.
+Ephemeral, no-account storage for notes, links, images, and files across devices — rebuilt as a single TypeScript **Cloudflare Worker** (Hono API + React/Vite static assets), **D1** for metadata, and **R2** for files.
 
 ## Features
 
@@ -52,16 +52,14 @@ npm run deploy           # Build and deploy to Cloudflare Workers
    ```
    Put the returned `database_id` into `wrangler.jsonc`.
 3. Add a **1-day expiration lifecycle rule** (and 1-day incomplete multipart upload abort rule) on `box-objects` as a safety backstop behind the hourly Cron Trigger.
-4. Create a Turnstile widget and put its site key into `wrangler.jsonc` (`vars.TURNSTILE_SITE_KEY`).
-5. Create an R2 API token (`Object Read & Write` scoped to `box-objects`) and set Worker secrets:
+4. Create an R2 API token (`Object Read & Write` scoped to `box-objects`) and set Worker secrets:
    ```bash
    npx wrangler secret put SERVER_PEPPER
-   npx wrangler secret put TURNSTILE_SECRET_KEY
    npx wrangler secret put R2_ACCOUNT_ID
    npx wrangler secret put R2_ACCESS_KEY_ID
    npx wrangler secret put R2_SECRET_ACCESS_KEY
    ```
-6. Apply migrations and deploy:
+5. Apply migrations and deploy:
    ```bash
    npm run db:migrate:remote
    npm run deploy

@@ -1,9 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { HomeIcon, ArrowRightIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TurnstileWidget } from "@/components/TurnstileWidget";
-import { getAppConfig, resolvePairingCode, type AppConfig } from "@/lib/api";
+import { resolvePairingCode } from "@/lib/api";
 
 function formatInputCode(raw: string): string {
   const clean = raw
@@ -21,15 +20,6 @@ export default function OpenCodePage() {
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [turnstileReset, setTurnstileReset] = useState(0);
-
-  useEffect(() => {
-    getAppConfig()
-      .then(setConfig)
-      .catch(() => {});
-  }, []);
 
   const rawCode = code.replace(/[^A-Z0-9]/gi, "");
 
@@ -42,16 +32,10 @@ export default function OpenCodePage() {
       return;
     }
 
-    if (config?.turnstileRequired && !turnstileToken) {
-      setError("Please complete the human verification check.");
-      return;
-    }
-
     setLoading(true);
     try {
       const result = await resolvePairingCode({
         code: rawCode,
-        turnstileToken,
       });
       navigate(`/${result.boxId}`);
     } catch (err) {
@@ -60,7 +44,6 @@ export default function OpenCodePage() {
           ? err.message
           : "Pairing code is invalid or expired.",
       );
-      setTurnstileReset((n) => n + 1);
     } finally {
       setLoading(false);
     }
@@ -110,17 +93,6 @@ export default function OpenCodePage() {
             autoFocus
             className="w-full text-center text-3xl tracking-widest uppercase py-3 px-4 rounded-lg border-2 border-primary bg-card text-foreground placeholder:text-muted-foreground/40 outline-none focus:ring-2 focus:ring-ring"
           />
-
-          {config && (
-            <div className="flex justify-center">
-              <TurnstileWidget
-                siteKey={config.turnstileSiteKey}
-                required={config.turnstileRequired}
-                onToken={setTurnstileToken}
-                resetSignal={turnstileReset}
-              />
-            </div>
-          )}
 
           <Button
             type="submit"

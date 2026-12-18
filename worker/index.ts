@@ -15,13 +15,13 @@ import {
   grantBoxAccess,
   hasBoxAccess,
   isAuthLockedOut,
-  verifyTurnstile,
 } from "./security";
 import {
   createSignedDownloadUrl,
   createSignedUploadUrl,
   handleLocalR2Get,
   handleLocalR2Put,
+  hasProductionR2SigningConfig,
   isSafeInlineImage,
   sanitizeFilename,
 } from "./storage";
@@ -80,10 +80,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.get("/api/config", (c) => {
-  const turnstileRequired = c.env.TURNSTILE_BYPASS !== "true";
   return c.json({
-    turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || "",
-    turnstileRequired,
     limits: {
       maxBoxBytes: LIMITS.MAX_BOX_BYTES,
       maxItemsPerBox: LIMITS.MAX_ITEMS_PER_BOX,
@@ -118,17 +115,11 @@ app.post("/api/boxes", async (c) => {
       name?: string;
       passSalt?: string | null;
       authKey?: string | null;
-      turnstileToken?: string | null;
     }>()
     .catch(() => null);
 
   if (!body) {
     return c.json({ error: "Invalid JSON payload" }, 400);
-  }
-
-  const turnstile = await verifyTurnstile(c.env, body.turnstileToken, ip);
-  if (!turnstile.ok) {
-    return c.json({ error: turnstile.error }, 403);
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -295,17 +286,11 @@ app.post("/api/boxes/:id/unlock", async (c) => {
     .json<{
       authKey?: string;
       remember?: boolean;
-      turnstileToken?: string | null;
     }>()
     .catch(() => null);
 
   if (!body) {
     return c.json({ error: "Invalid JSON payload" }, 400);
-  }
-
-  const turnstile = await verifyTurnstile(c.env, body.turnstileToken, ip);
-  if (!turnstile.ok) {
-    return c.json({ error: turnstile.error }, 403);
   }
 
   if (!isValidHex(body.authKey, 32)) {
@@ -865,16 +850,11 @@ app.post("/api/pair/resolve", async (c) => {
   }
 
   const body = await c.req
-    .json<{ code?: string; turnstileToken?: string | null }>()
+    .json<{ code?: string }>()
     .catch(() => null);
 
   if (!body) {
     return c.json({ error: "Invalid JSON payload" }, 400);
-  }
-
-  const turnstile = await verifyTurnstile(c.env, body.turnstileToken, ip);
-  if (!turnstile.ok) {
-    return c.json({ error: turnstile.error }, 403);
   }
 
   const normalized =
@@ -927,7 +907,7 @@ app.get("/api/local-r2/*", async (c) => {
 
 // Local-dev-only manual cleanup trigger for verification
 app.post("/api/dev/cleanup", async (c) => {
-  if (c.env.TURNSTILE_BYPASS !== "true") {
+  if (hasProductionR2SigningConfig(c.env) || !c.env.LOCAL_STORAGE_SECRET) {
     return c.json({ error: "Not found" }, 404);
   }
   const summary = await runCleanup(c.env, nowSec());

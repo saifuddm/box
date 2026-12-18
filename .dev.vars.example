@@ -2,12 +2,6 @@
 SERVER_PEPPER=dev-only-pepper-replace-with-32-random-bytes
 LOCAL_STORAGE_SECRET=dev-only-local-r2-signing-secret
 
-# Cloudflare's always-pass Turnstile test keys for local dev
-TURNSTILE_SITE_KEY=1x00000000000000000000AA
-# Set TURNSTILE_BYPASS=true to skip remote siteverify calls while developing offline.
-TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
-TURNSTILE_BYPASS=true
-
 # Production R2 S3 API credentials for direct browser-to-R2 presigned URLs.
 # Leave unset in local dev to use local Worker-signed R2 proxy URLs backed by Miniflare.
 # R2_ACCOUNT_ID=
