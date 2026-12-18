@@ -2,6 +2,24 @@
   "name": "box",
   "version": "2.0.0",
   "private": true,
+  "description": "Short-lived, no-account boxes for moving notes, links, images, and files between devices. Runs on Cloudflare Workers, D1, and R2.",
+  "keywords": [
+    "ephemeral",
+    "file-sharing",
+    "pastebin",
+    "cloudflare-workers",
+    "cloudflare-d1",
+    "cloudflare-r2",
+    "hono",
+    "react"
+  ],
+  "homepage": "https://box.saifuddm.work",
+  "bugs": "https://github.com/saifuddm/box/issues",
+  "license": "MIT",
+  "author": "Murtaza Saifuddin",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
   "scripts": {
     "dev": "npm run build && wrangler dev --port 8787 --test-scheduled",
