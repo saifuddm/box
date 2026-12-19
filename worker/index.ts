@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { runCleanup } from "./cleanup";
 import {
   hmacSha256Hex,
@@ -16,6 +16,12 @@ import {
   hasBoxAccess,
   isAuthLockedOut,
 } from "./security";
+import {
+  EMPTY_LINK_META,
+  fetchLinkMeta,
+  previewableUrl,
+  type LinkMeta,
+} from "./link-preview";
 import {
   createSignedDownloadUrl,
   createSignedUploadUrl,
@@ -59,6 +65,22 @@ async function loadBox(
   return { box };
 }
 
+function parseStoredLinkMeta(raw: string | null): LinkMeta | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<LinkMeta>;
+    return {
+      title: parsed.title ?? null,
+      siteName: parsed.siteName ?? null,
+      image: parsed.image ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function serializeItem(item: ItemRow) {
   return {
     id: item.id,
@@ -69,7 +91,94 @@ function serializeItem(item: ItemRow) {
     sizeBytes: item.size_bytes,
     hideContent: Boolean(item.hide_content),
     createdAt: item.created_at * 1000,
+    linkMeta: parseStoredLinkMeta(item.link_meta),
   };
+}
+
+/** Runs work after the response is sent, or inline when there is no ExecutionContext (tests). */
+async function runInBackground(
+  c: Context<{ Bindings: Env }>,
+  task: Promise<unknown>,
+): Promise<void> {
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    await task;
+  }
+}
+
+/** Validates a note body the same way for creating and editing. */
+function validateNoteText(
+  content: unknown,
+):
+  | { text: string; byteLength: number }
+  | { error: string; status: 400 | 413 } {
+  const text = typeof content === "string" ? content.trim() : "";
+  if (!text) {
+    return { error: "Text content cannot be empty", status: 400 };
+  }
+
+  const byteLength = new TextEncoder().encode(text).byteLength;
+  if (byteLength > LIMITS.MAX_NOTE_BYTES) {
+    return { error: "Text note exceeds the 64 KB maximum size", status: 413 };
+  }
+
+  if (containsRawHtml(text)) {
+    return {
+      error: "HTML elements are not allowed. Use Markdown syntax instead.",
+      status: 400,
+    };
+  }
+
+  return { text, byteLength };
+}
+
+/**
+ * When a note is a single https URL, fetches its preview and stores it, or stores
+ * an empty preview when the fetch fails or the caller is over the preview rate
+ * limit, so clients can tell "not fetched yet" (null) from "no preview".
+ */
+async function storeLinkPreview(
+  env: Env,
+  ip: string,
+  itemId: string,
+  body: string,
+  url: URL,
+  now: number,
+): Promise<void> {
+  const rl = await consumeRateLimit(
+    env.DB,
+    `link-preview:${ip}`,
+    LIMITS.LINK_PREVIEWS_PER_MIN,
+    60,
+    now,
+  );
+  const meta = rl.allowed ? await fetchLinkMeta(url) : EMPTY_LINK_META;
+  // Skip the write if the note was edited while the preview was loading.
+  await env.DB.prepare(
+    `UPDATE items SET link_meta = ?1 WHERE id = ?2 AND body = ?3`,
+  )
+    .bind(JSON.stringify(meta), itemId, body)
+    .run();
+}
+
+function scheduleLinkPreview(
+  c: Context<{ Bindings: Env }>,
+  ip: string,
+  itemId: string,
+  body: string,
+  now: number,
+): Promise<void> {
+  const url = previewableUrl(body);
+  if (!url) {
+    return Promise.resolve();
+  }
+  return runInBackground(
+    c,
+    storeLinkPreview(c.env, ip, itemId, body, url, now).catch((err) => {
+      console.error("Link preview failed", err);
+    }),
+  );
 }
 
 // Security headers on all API responses
@@ -229,7 +338,7 @@ app.get("/api/boxes/:id", async (c) => {
   const itemsResult = await c.env.DB.prepare(
     `SELECT * FROM items
      WHERE box_id = ?1 AND status = 'ready' AND hide_content = 0
-     ORDER BY created_at ASC`,
+     ORDER BY position ASC, created_at ASC`,
   )
     .bind(box.id)
     .all<ItemRow>();
@@ -346,23 +455,20 @@ app.delete("/api/boxes/:id", async (c) => {
 
   const keys = (keysResult.results ?? []).map((r) => r.r2_key);
 
+  // Subtract the box's counters as they are inside this transaction, not as read
+  // above, so an item delete or upload that lands in between isn't counted twice.
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM boxes WHERE id = ?1`).bind(box.id),
     c.env.DB.prepare(
       `UPDATE quota
-       SET active_bytes = MAX(0, active_bytes - ?1),
-           reserved_bytes = MAX(0, reserved_bytes - ?2)
+       SET active_bytes = MAX(0, active_bytes - COALESCE((SELECT bytes_used FROM boxes WHERE id = ?1), 0)),
+           reserved_bytes = MAX(0, reserved_bytes - COALESCE((SELECT bytes_reserved FROM boxes WHERE id = ?1), 0))
        WHERE id = 1`,
-    ).bind(box.bytes_used, box.bytes_reserved),
+    ).bind(box.id),
+    c.env.DB.prepare(`DELETE FROM boxes WHERE id = ?1`).bind(box.id),
   ]);
 
   if (keys.length > 0) {
-    const deletePromise = c.env.BUCKET.delete(keys);
-    try {
-      c.executionCtx.waitUntil(deletePromise);
-    } catch {
-      await deletePromise;
-    }
+    await runInBackground(c, c.env.BUCKET.delete(keys));
   }
 
   return c.json({ deleted: true });
@@ -397,25 +503,11 @@ app.post("/api/boxes/:id/items/text", async (c) => {
     .json<{ content?: string }>()
     .catch(() => null);
 
-  const text = typeof body?.content === "string" ? body.content.trim() : "";
-  if (!text) {
-    return c.json({ error: "Text content cannot be empty" }, 400);
+  const note = validateNoteText(body?.content);
+  if ("error" in note) {
+    return c.json({ error: note.error }, note.status);
   }
-
-  const byteLength = new TextEncoder().encode(text).byteLength;
-  if (byteLength > LIMITS.MAX_NOTE_BYTES) {
-    return c.json(
-      { error: "Text note exceeds the 64 KB maximum size" },
-      413,
-    );
-  }
-
-  if (containsRawHtml(text)) {
-    return c.json(
-      { error: "HTML elements are not allowed. Use Markdown syntax instead." },
-      400,
-    );
-  }
+  const { text, byteLength } = note;
 
   const countRow = await c.env.DB.prepare(
     `SELECT COUNT(*) AS cnt FROM items WHERE box_id = ?1`,
@@ -432,11 +524,14 @@ app.post("/api/boxes/:id/items/text", async (c) => {
 
   const itemId = randomBase64Url(12);
   await c.env.DB.prepare(
-    `INSERT INTO items (id, box_id, kind, body, size_bytes, status, hide_content, created_at)
-     VALUES (?1, ?2, 'text', ?3, ?4, 'ready', 0, ?5)`,
+    `INSERT INTO items (id, box_id, kind, body, size_bytes, status, hide_content, created_at, position)
+     VALUES (?1, ?2, 'text', ?3, ?4, 'ready', 0, ?5,
+       (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE box_id = ?2))`,
   )
     .bind(itemId, box.id, text, byteLength, now)
     .run();
+
+  await scheduleLinkPreview(c, ip, itemId, text, now);
 
   return c.json(
     {
@@ -449,10 +544,211 @@ app.post("/api/boxes/:id/items/text", async (c) => {
         sizeBytes: byteLength,
         hideContent: false,
         createdAt: now * 1000,
+        linkMeta: null,
       },
     },
     201,
   );
+});
+
+app.patch("/api/boxes/:id/items/:itemId", async (c) => {
+  const now = nowSec();
+  const ip = getClientIp(c.req.raw);
+  const loaded = await loadBox(c.env.DB, c.req.param("id"), now);
+  if ("error" in loaded) {
+    return c.json({ error: loaded.error }, loaded.status);
+  }
+  const { box } = loaded;
+
+  if (!(await hasBoxAccess(c, box, now))) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  const rl = await consumeRateLimit(
+    c.env.DB,
+    `edit:${ip}`,
+    LIMITS.EDITS_PER_MIN,
+    60,
+    now,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json({ error: "Too many edits. Please slow down." }, 429);
+  }
+
+  const body = await c.req
+    .json<{ content?: string }>()
+    .catch(() => null);
+
+  const note = validateNoteText(body?.content);
+  if ("error" in note) {
+    return c.json({ error: note.error }, note.status);
+  }
+  const { text, byteLength } = note;
+
+  const item = await c.env.DB.prepare(
+    `SELECT * FROM items WHERE id = ?1 AND box_id = ?2 AND status = 'ready'`,
+  )
+    .bind(c.req.param("itemId"), box.id)
+    .first<ItemRow>();
+
+  if (!item) {
+    return c.json({ error: "Item not found" }, 404);
+  }
+  if (item.kind !== "text") {
+    return c.json({ error: "Only text items can be edited" }, 400);
+  }
+  if (item.body === text) {
+    return c.json({ item: serializeItem(item) });
+  }
+
+  // Last write wins. A changed body drops its old preview and fetches a new one.
+  const updated = await c.env.DB.prepare(
+    `UPDATE items SET body = ?1, size_bytes = ?2, link_meta = NULL
+     WHERE id = ?3 AND box_id = ?4 AND status = 'ready' AND kind = 'text'`,
+  )
+    .bind(text, byteLength, item.id, box.id)
+    .run();
+  if ((updated.meta?.changes ?? 0) === 0) {
+    return c.json({ error: "Item not found" }, 404); // deleted meanwhile
+  }
+
+  await scheduleLinkPreview(c, ip, item.id, text, now);
+
+  return c.json({
+    item: serializeItem({
+      ...item,
+      body: text,
+      size_bytes: byteLength,
+      link_meta: null,
+    }),
+  });
+});
+
+app.delete("/api/boxes/:id/items/:itemId", async (c) => {
+  const now = nowSec();
+  const loaded = await loadBox(c.env.DB, c.req.param("id"), now);
+  if ("error" in loaded) {
+    return c.json({ error: loaded.error }, loaded.status);
+  }
+  const { box } = loaded;
+
+  if (!(await hasBoxAccess(c, box, now))) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  const item = await c.env.DB.prepare(
+    `SELECT * FROM items WHERE id = ?1 AND box_id = ?2 AND status = 'ready'`,
+  )
+    .bind(c.req.param("itemId"), box.id)
+    .first<ItemRow>();
+
+  if (!item) {
+    return c.json({ error: "Item not found" }, 404);
+  }
+
+  // Only files and images count toward bytes_used. The byte updates run only while
+  // the row still exists, so two concurrent deletes free the bytes once.
+  const freedBytes = item.r2_key ? item.size_bytes : 0;
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE boxes SET bytes_used = MAX(0, bytes_used - ?1)
+       WHERE id = ?2
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?3 AND status = 'ready')`,
+    ).bind(freedBytes, box.id, item.id),
+    c.env.DB.prepare(
+      `UPDATE quota SET active_bytes = MAX(0, active_bytes - ?1)
+       WHERE id = 1
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?2 AND status = 'ready')`,
+    ).bind(freedBytes, item.id),
+    c.env.DB.prepare(
+      `DELETE FROM items WHERE id = ?1 AND status = 'ready'`,
+    ).bind(item.id),
+  ]);
+
+  const removed = (results[2]?.meta?.changes ?? 0) > 0;
+  if (removed && item.r2_key) {
+    await runInBackground(c, c.env.BUCKET.delete(item.r2_key));
+  }
+
+  return c.json({ deleted: true });
+});
+
+app.put("/api/boxes/:id/order", async (c) => {
+  const now = nowSec();
+  const ip = getClientIp(c.req.raw);
+  const loaded = await loadBox(c.env.DB, c.req.param("id"), now);
+  if ("error" in loaded) {
+    return c.json({ error: loaded.error }, loaded.status);
+  }
+  const { box } = loaded;
+
+  if (!(await hasBoxAccess(c, box, now))) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  const rl = await consumeRateLimit(
+    c.env.DB,
+    `edit:${ip}`,
+    LIMITS.EDITS_PER_MIN,
+    60,
+    now,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json({ error: "Too many edits. Please slow down." }, 429);
+  }
+
+  const body = await c.req
+    .json<{ itemIds?: unknown }>()
+    .catch(() => null);
+  const itemIds = body?.itemIds;
+
+  if (
+    !Array.isArray(itemIds) ||
+    itemIds.length > LIMITS.MAX_ITEMS_PER_BOX ||
+    !itemIds.every((id): id is string => typeof id === "string") ||
+    new Set(itemIds).size !== itemIds.length
+  ) {
+    return c.json(
+      { error: "itemIds must list each of the box's item IDs once" },
+      400,
+    );
+  }
+
+  // One statement checks that itemIds is exactly the set GET /api/boxes/:id
+  // returns and renumbers them, so an add or delete in between can't slip through.
+  const visible = `box_id = ?1 AND status = 'ready' AND hide_content = 0`;
+  let changed = 0;
+  if (itemIds.length === 0) {
+    const row = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM items WHERE ${visible}`,
+    )
+      .bind(box.id)
+      .first<{ cnt: number }>();
+    changed = row?.cnt === 0 ? 0 : -1;
+  } else {
+    const ids = itemIds.map((_, index) => `?${index + 3}`);
+    const res = await c.env.DB.prepare(
+      `UPDATE items
+       SET position = CASE id ${ids.map((p, index) => `WHEN ${p} THEN ${index + 1}`).join(" ")} END
+       WHERE ${visible}
+         AND (SELECT COUNT(*) FROM items WHERE ${visible}) = ?2
+         AND (SELECT COUNT(*) FROM items WHERE ${visible} AND id IN (${ids.join(", ")})) = ?2`,
+    )
+      .bind(box.id, itemIds.length, ...itemIds)
+      .run();
+    changed = res.meta?.changes ?? 0;
+  }
+
+  if (changed !== itemIds.length) {
+    return c.json(
+      { error: "The box's items have changed. Reload and try again." },
+      409,
+    );
+  }
+
+  return c.json({ itemIds });
 });
 
 app.post("/api/boxes/:id/uploads", async (c) => {
@@ -576,8 +872,9 @@ app.post("/api/boxes/:id/uploads", async (c) => {
   const r2Key = `${box.id}/${itemId}/${filename}`;
 
   await c.env.DB.prepare(
-    `INSERT INTO items (id, box_id, kind, r2_key, filename, mime_type, size_bytes, status, hide_content, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, ?8)`,
+    `INSERT INTO items (id, box_id, kind, r2_key, filename, mime_type, size_bytes, status, hide_content, created_at, position)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, ?8,
+       (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE box_id = ?2))`,
   )
     .bind(itemId, box.id, kind, r2Key, filename, mimeType, sizeBytes, now)
     .run();
@@ -658,27 +955,44 @@ app.post("/api/boxes/:id/uploads/:itemId/commit", async (c) => {
   const actualSize = head.size;
   const reservedSize = item.size_bytes;
 
-  const commitRes = await c.env.DB.prepare(
-    `UPDATE items SET status = 'ready', size_bytes = ?1 WHERE id = ?2 AND status = 'pending'`,
-  )
-    .bind(actualSize, item.id)
-    .run();
+  // One transaction. The counters move only while the item is still pending, and
+  // the item turns ready last, so no other route ever sees a ready item whose
+  // bytes aren't counted yet. It takes the newest position as it becomes visible.
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE boxes
+       SET bytes_reserved = MAX(0, bytes_reserved - ?1),
+           bytes_used = bytes_used + ?2
+       WHERE id = ?3
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?4 AND status = 'pending')`,
+    ).bind(reservedSize, actualSize, box.id, item.id),
+    c.env.DB.prepare(
+      `UPDATE quota
+       SET reserved_bytes = MAX(0, reserved_bytes - ?1),
+           active_bytes = active_bytes + ?2
+       WHERE id = 1
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?3 AND status = 'pending')`,
+    ).bind(reservedSize, actualSize, item.id),
+    c.env.DB.prepare(
+      `UPDATE items
+       SET status = 'ready',
+           size_bytes = ?1,
+           position = (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE box_id = ?3)
+       WHERE id = ?2 AND status = 'pending'`,
+    ).bind(actualSize, item.id, box.id),
+  ]);
 
-  if ((commitRes.meta?.changes ?? 0) > 0) {
-    await c.env.DB.batch([
-      c.env.DB.prepare(
-        `UPDATE boxes
-         SET bytes_reserved = MAX(0, bytes_reserved - ?1),
-             bytes_used = bytes_used + ?2
-         WHERE id = ?3`,
-      ).bind(reservedSize, actualSize, box.id),
-      c.env.DB.prepare(
-        `UPDATE quota
-         SET reserved_bytes = MAX(0, reserved_bytes - ?1),
-             active_bytes = active_bytes + ?2
-         WHERE id = 1`,
-      ).bind(reservedSize, actualSize),
-    ]);
+  if ((results[2]?.meta?.changes ?? 0) === 0) {
+    // Another request committed or removed it first.
+    const current = await c.env.DB.prepare(
+      `SELECT * FROM items WHERE id = ?1 AND box_id = ?2 AND status = 'ready'`,
+    )
+      .bind(item.id, box.id)
+      .first<ItemRow>();
+    if (!current) {
+      return c.json({ error: "Upload reservation not found" }, 404);
+    }
+    return c.json({ item: serializeItem(current) });
   }
 
   return c.json({
@@ -797,30 +1111,69 @@ app.post("/api/boxes/:id/pair", async (c) => {
     return c.json({ error: "Too many pairing code requests" }, 429);
   }
 
-  const existing = await c.env.DB.prepare(
-    `SELECT code, expires_at FROM pairing_codes
-     WHERE box_id = ?1 AND expires_at > ?2
-     ORDER BY expires_at DESC LIMIT 1`,
-  )
-    .bind(box.id, now + 60)
-    .first<{ code: string; expires_at: number }>();
+  // The body is optional; `{ "force": true }` replaces the current code.
+  const body = await c.req
+    .json<{ force?: unknown }>()
+    .catch(() => null);
+  const force = body?.force === true;
 
-  if (existing) {
-    return c.json({
-      code: existing.code,
-      expiresAt: existing.expires_at * 1000,
-    });
+  // A code with more than a minute left is reused unless force is set.
+  const findReusable = () =>
+    c.env.DB.prepare(
+      `SELECT code, expires_at FROM pairing_codes
+       WHERE box_id = ?1 AND expires_at > ?2
+       ORDER BY expires_at DESC LIMIT 1`,
+    )
+      .bind(box.id, now + 60)
+      .first<{ code: string; expires_at: number }>();
+
+  if (!force) {
+    const existing = await findReusable();
+    if (existing) {
+      return c.json({
+        code: existing.code,
+        expiresAt: existing.expires_at * 1000,
+      });
+    }
   }
 
   const expiresAt = Math.min(box.expires_at, now + LIMITS.PAIRING_CODE_TTL_SECONDS);
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = randomPairingCode(6);
     try {
-      await c.env.DB.prepare(
-        `INSERT INTO pairing_codes (code, box_id, expires_at) VALUES (?1, ?2, ?3)`,
-      )
-        .bind(code, box.id, expiresAt)
-        .run();
+      if (force) {
+        // One transaction: the old codes stop working only once the new one exists.
+        await c.env.DB.batch([
+          c.env.DB.prepare(
+            `INSERT INTO pairing_codes (code, box_id, expires_at) VALUES (?1, ?2, ?3)`,
+          ).bind(code, box.id, expiresAt),
+          c.env.DB.prepare(
+            `DELETE FROM pairing_codes WHERE box_id = ?1 AND code != ?2`,
+          ).bind(box.id, code),
+        ]);
+      } else {
+        // Insert only if no reusable code appeared since the lookup above, such
+        // as one a concurrent request made; otherwise return that one.
+        const inserted = await c.env.DB.prepare(
+          `INSERT INTO pairing_codes (code, box_id, expires_at)
+           SELECT ?1, ?2, ?3
+           WHERE NOT EXISTS (
+             SELECT 1 FROM pairing_codes WHERE box_id = ?2 AND expires_at > ?4
+           )`,
+        )
+          .bind(code, box.id, expiresAt, now + 60)
+          .run();
+        if ((inserted.meta?.changes ?? 0) === 0) {
+          const winner = await findReusable();
+          if (winner) {
+            return c.json({
+              code: winner.code,
+              expiresAt: winner.expires_at * 1000,
+            });
+          }
+          continue;
+        }
+      }
       return c.json({ code, expiresAt: expiresAt * 1000 }, 201);
     } catch {
       // Retry on rare primary-key collision
