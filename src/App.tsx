@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { SfxProvider } from "@/components/motion/SfxProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { SiteHeader } from "@/components/SiteHeader";
+import { CommandProvider } from "@/components/command/CommandProvider";
 
 /** Shown when a page's code can't be downloaded, such as after a deploy or on a dropped connection. */
 function PageLoadError() {
@@ -63,26 +64,28 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <SfxProvider>
           <BrowserRouter>
-            <ScrollToTop />
-            <main>
-              <Suspense fallback={null}>
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route
-                    path="/create"
-                    element={
-                      <Navigate to="/" replace state={{ options: true }} />
-                    }
-                  />
-                  <Route path="/open" element={<OpenCodePage />} />
-                  <Route path="/demo" element={<DemoPage />} />
-                  <Route path="/about" element={<AboutPage />} />
-                  <Route path="/why" element={<WhyPage />} />
-                  <Route path="/:id" element={<BoxPage />} />
-                </Routes>
-              </Suspense>
-            </main>
-            <Toaster />
+            <CommandProvider>
+              <ScrollToTop />
+              <main>
+                <Suspense fallback={null}>
+                  <Routes>
+                    <Route path="/" element={<HomePage />} />
+                    <Route
+                      path="/create"
+                      element={
+                        <Navigate to="/" replace state={{ options: true }} />
+                      }
+                    />
+                    <Route path="/open" element={<OpenCodePage />} />
+                    <Route path="/demo" element={<DemoPage />} />
+                    <Route path="/about" element={<AboutPage />} />
+                    <Route path="/why" element={<WhyPage />} />
+                    <Route path="/:id" element={<BoxPage />} />
+                  </Routes>
+                </Suspense>
+              </main>
+              <Toaster />
+            </CommandProvider>
           </BrowserRouter>
         </SfxProvider>
       </MotionConfig>

@@ -17,18 +17,29 @@ import { toast } from "sonner";
 import {
   Clipboard,
   Clock,
+  Command as CommandIcon,
   Link2,
   Loader2,
   Lock,
   Paperclip,
   Plus,
   Smartphone,
+  StickyNote,
   Trash2,
 } from "lucide-react";
 import { HeaderLink, SiteHeader } from "@/components/SiteHeader";
 import { BoxIcon } from "@/components/BoxIcon";
 import { Chip, Rolling } from "@/components/motion/NumberChip";
 import { LazyMascot } from "@/components/motion/LazyMascot";
+import { useSfx } from "@/components/motion/useSfx";
+import { useTheme } from "@/components/ThemeProvider";
+import {
+  shortcut,
+  useCommands,
+  usePageCommands,
+  type PageCommand,
+} from "@/components/command/useCommands";
+import { celebrateFirstItem } from "@/lib/celebrate";
 import { HandoffCard } from "@/components/box/HandoffCard";
 import { ItemCard } from "@/components/box/ItemCard";
 import { MoreMenu, type MenuItem } from "@/components/box/MoreMenu";
@@ -97,6 +108,15 @@ export function BoxView(props: BoxViewProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const handoff = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const { sfx, buzz } = useSfx();
+  const { resolvedTheme } = useTheme();
+  const { openMenu } = useCommands();
+  // How many items the box had when an add started, to spot its first item.
+  const itemCount = useRef(items.length);
+  useEffect(() => {
+    itemCount.current = items.length;
+  }, [items.length]);
 
   const now = useNow(1000);
   const left = Math.max(0, props.expiresAt - now);
@@ -116,20 +136,41 @@ export function BoxView(props: BoxViewProps) {
 
   // One add at a time. Anything that arrives meanwhile, such as a paste or a drop, is turned away with a message instead of vanishing.
   const busyRef = useRef(false);
-  const run = useCallback(async (add: () => Promise<boolean>) => {
-    if (busyRef.current) {
-      toast("Still adding the last item. Try again in a moment.");
-      return false;
-    }
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      return await add();
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async (add: () => Promise<boolean>) => {
+      if (busyRef.current) {
+        toast("Still adding the last item. Try again in a moment.");
+        return false;
+      }
+      busyRef.current = true;
+      setBusy(true);
+      const before = itemCount.current;
+      try {
+        const ok = await add();
+        if (ok) {
+          sfx("pop");
+          buzz(12);
+          // The demo has no box ID, so it celebrates once per device as "demo".
+          if (
+            before === 0 &&
+            celebrateFirstItem(
+              props.boxId ?? "demo",
+              title.current,
+              resolvedTheme,
+            )
+          ) {
+            sfx("chime");
+            toast("Your box has its first item");
+          }
+        }
+        return ok;
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [sfx, buzz, props.boxId, resolvedTheme],
+  );
 
   const addFromClipboard = useCallback(
     async (files: File[], text: string) => {
@@ -178,6 +219,7 @@ export function BoxView(props: BoxViewProps) {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(props.shareUrl);
+      sfx("tick");
       toast("Link copied");
     } catch {
       toast.error("Couldn't copy the link.");
@@ -258,6 +300,61 @@ export function BoxView(props: BoxViewProps) {
     };
   }, [addFiles, addFromClipboard, run]);
 
+  const commands: PageCommand[] = [
+    {
+      id: "note",
+      label: "Add a note",
+      icon: <StickyNote className="size-4" />,
+      hint: "N",
+      run: () => composer.current?.focus(),
+    },
+    {
+      id: "paste",
+      label: "Paste from clipboard",
+      icon: <Clipboard className="size-4" />,
+      hint: shortcut("V"),
+      run: () => void pasteButton(),
+    },
+    ...(addFiles
+      ? [
+          {
+            id: "attach",
+            label: "Attach files",
+            icon: <Paperclip className="size-4" />,
+            run: () => fileInput.current?.click(),
+          },
+        ]
+      : []),
+    {
+      id: "link",
+      label: "Copy box link",
+      icon: <Link2 className="size-4" />,
+      run: () => void copyLink(),
+    },
+    ...(requestCode
+      ? [
+          {
+            id: "code",
+            label: "Show pairing code",
+            icon: <Smartphone className="size-4" />,
+            run: showHandoff,
+          },
+        ]
+      : []),
+    ...(deleteBox
+      ? [
+          {
+            id: "delete",
+            label: "Delete this box…",
+            icon: <Trash2 className="size-4" />,
+            danger: true,
+            run: () => setConfirmDelete(true),
+          },
+        ]
+      : []),
+  ];
+  usePageCommands(name, commands);
+
   const menu: MenuItem[] = [
     {
       label: "Copy link",
@@ -273,6 +370,11 @@ export function BoxView(props: BoxViewProps) {
           },
         ]
       : []),
+    {
+      label: "All commands",
+      icon: <CommandIcon className="size-4" />,
+      run: openMenu,
+    },
     ...(deleteBox
       ? [
           {
@@ -302,7 +404,10 @@ export function BoxView(props: BoxViewProps) {
 
       <div className="flex items-start gap-4 pt-3 pb-4 sm:items-end sm:pt-7 sm:pb-[22px]">
         <div className="min-w-0 flex-1">
-          <h1 className="m-0 font-mono text-[28px] leading-8 font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[34px] sm:leading-10">
+          <h1
+            ref={title}
+            className="m-0 font-mono text-[28px] leading-8 font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[34px] sm:leading-10"
+          >
             {props.passwordProtected && (
               <Lock
                 className="mr-2 inline size-[22px] align-middle text-sub"
@@ -595,6 +700,8 @@ export function BoxView(props: BoxViewProps) {
                   setDeleteError(null);
                   try {
                     await deleteBox();
+                    sfx("swish");
+                    buzz(20);
                   } catch (err) {
                     setDeleteError(
                       err instanceof Error
