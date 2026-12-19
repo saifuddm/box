@@ -1,131 +1,95 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { HomeIcon, PlusCircleIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
-import { InsertContentComponent } from "@/components/InsertContentComponent";
-import TextContent from "@/components/content/TextContent";
-import BoxShareButton from "@/components/BoxShareButton";
+import { toast } from "sonner";
+import { BoxView } from "@/components/box/BoxView";
+import type { BoxItem } from "@/lib/api";
 
-const INITIAL_DEMO_ITEMS = [
-  {
-    id: "demo-1",
-    content: `# Welcome to Box!
-This is an interactive **local Demo sandbox** showing how Box works without touching the database.
+const NOTES = [
+  `# Welcome to Box!
+This is a **demo box** that lives only in this browser tab. Nothing you add here is uploaded.
 
 - Share Markdown notes and links
 - Upload images and files up to 50 MB per box
-- Collaborate across devices with no accounts
-- Optional browser-stretched passwords
-- Auto-cleanup after 24 hours`,
-  },
-  {
-    id: "demo-2",
-    content: `# How to Add Content
-To add content to any box:
-1. Click the **+** button
-2. Type Markdown or paste from your clipboard
-3. Or press **Ctrl+V / ⌘V** directly on a box page to paste notes, screenshots, or files
+- Move things between devices with no account
+- Lock a box with a password, stretched in your browser
+- Everything is deleted after 24 hours`,
+  `# How to add things
+1. Type in the box above and press **Add**, or ⌘↵
+2. Press **⌘V** or **Ctrl+V** anywhere on the page to paste
+3. In a real box, attach files or drop them anywhere on the page`,
+  `# Moving between devices
+Boxes use unguessable 128-bit links and are **never listed or searchable**.
 
-All items arrange automatically in a 3-column layout.`,
-  },
-  {
-    id: "demo-3",
-    content: `# Privacy & Moving Between Devices
-- Boxes use unguessable 128-bit links and are **never publicly searchable**
-- Click the **key icon** inside any real box to generate a 10-minute 6-character **Pairing Code** and open it at \`/open\` on another device
-- Or click **Share** to copy the link and display a QR code`,
-  },
-  {
-    id: "demo-4",
-    content: `# Try It Out
-Click the **+** button above to add a Markdown card right here in your browser, or head to [Create Box](/create) to start a real 24-hour box.`,
-  },
+A real box shows a QR code and a 6-character pairing code. Scan the QR code, or type the code on the home page of your other device.`,
+  `https://github.com/saifuddm/box`,
 ];
 
+function demoItem(
+  body: string,
+  createdAt: number,
+  id = `demo-${createdAt}`,
+): BoxItem {
+  return {
+    id,
+    kind: "text",
+    body,
+    filename: null,
+    mimeType: null,
+    sizeBytes: new Blob([body]).size,
+    hideContent: false,
+    createdAt,
+  };
+}
+
+const MAX_ITEMS = 25;
+
+/** The box page with sample notes in local state, so people can try it without making a box. */
 export default function DemoPage() {
-  const [items, setItems] = useState(INITIAL_DEMO_ITEMS);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [opened] = useState(() => Date.now());
+  // Oldest first, like the API, so the welcome note shows first and new notes go on top.
+  const [items, setItems] = useState(() =>
+    NOTES.map((n, i) =>
+      demoItem(n, opened - (i + 1) * 60e3, `demo-${i}`),
+    ).reverse(),
+  );
 
-  const threeColumns: React.ReactElement[][] = [[], [], []];
-  const singleColumn: React.ReactElement[] = [];
-
-  items.forEach((item, idx) => {
-    const el = <TextContent key={item.id} id={item.id} content={item.content} />;
-    threeColumns[idx % 3].push(el);
-    singleColumn.push(el);
-  });
+  const addText = useCallback(
+    async (text: string) => {
+      if (items.length >= MAX_ITEMS) {
+        toast.error(`A box holds up to ${MAX_ITEMS} items.`);
+        return false;
+      }
+      setItems((prev) => [...prev, demoItem(text, Date.now())]);
+      return true;
+    },
+    [items.length],
+  );
 
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16">
-      <div className="flex flex-row space-x-2 items-center">
-        <Button variant="outline" size="icon" asChild>
-          <Link to="/" aria-label="Home">
-            <HomeIcon className="w-4 h-4" />
+    <BoxView
+      name="demo"
+      passwordProtected={false}
+      // Just under 24 hours, so the clock doesn't roll from 24h to 23h59m right after the page opens.
+      expiresAt={opened + 24 * 3600e3 - 30e3}
+      bytesUsed={items.reduce((s, i) => s + i.sizeBytes, 0)}
+      maxBytes={50 * 1024 * 1024}
+      maxItems={MAX_ITEMS}
+      items={items}
+      shareUrl={`${window.location.origin}/demo`}
+      addText={addText}
+      aside={
+        <aside className="panel gap-2.5" aria-label="About this demo">
+          <h2 className="m-0 text-[15px] font-semibold">This is a demo box</h2>
+          <p className="muted m-0">
+            It stays in this browser tab, and nothing you add is uploaded. A
+            real box also takes files and shows a QR code and pairing code for
+            your other devices.
+          </p>
+          <Link to="/" className="btn pri justify-self-start">
+            Make a real box
           </Link>
-        </Button>
-        <h2 className="text-2xl font-mono">/demo</h2>
-      </div>
-
-      <div id="actions" className="flex gap-2 sticky top-6 justify-end z-10">
-        <Drawer open={isDrawerOpen} onOpenChange={setIsDrawerOpen}>
-          <DrawerTrigger asChild>
-            <Button variant="default" className="cursor-pointer" size="lg">
-              <PlusCircleIcon />
-            </Button>
-          </DrawerTrigger>
-          <DrawerContent>
-            <DrawerHeader>
-              <DrawerTitle>Try Adding a Note</DrawerTitle>
-              <DrawerDescription>
-                Changes in this demo stay only in your browser tab.
-              </DrawerDescription>
-            </DrawerHeader>
-            <InsertContentComponent
-              allowFiles={false}
-              onSubmit={(content) => {
-                const text = content.find((c) => c.type === "text")?.data;
-                if (text) {
-                  setItems((prev) => [
-                    ...prev,
-                    { id: `demo-${Date.now()}`, content: text },
-                  ]);
-                }
-                setIsDrawerOpen(false);
-              }}
-              onClose={() => setIsDrawerOpen(false)}
-            />
-          </DrawerContent>
-        </Drawer>
-        <BoxShareButton boxName="demo" boxId="demo" />
-      </div>
-
-      <div
-        id="content"
-        className="grid grid-cols-1 lg:grid-cols-3 gap-2 col-span-2 lg:col-span-1 content-start"
-      >
-        <div className="flex-col gap-2 hidden lg:flex">{threeColumns[0]}</div>
-        <div className="flex-col gap-2 hidden lg:flex">{threeColumns[1]}</div>
-        <div className="flex-col gap-2 hidden lg:flex">{threeColumns[2]}</div>
-        <div className="flex flex-col gap-2 lg:hidden">{singleColumn}</div>
-      </div>
-
-      <div className="col-span-2 lg:col-span-1 rounded-lg border bg-background/80 p-4 text-sm text-muted-foreground shadow-xs h-fit space-y-3">
-        <p className="font-medium text-foreground">Static Demo Sandbox</p>
-        <p className="text-xs">
-          Nothing added here is uploaded or stored on the server.
-        </p>
-        <Button asChild className="w-full">
-          <Link to="/create">Create a Real Box</Link>
-        </Button>
-      </div>
-    </div>
+        </aside>
+      }
+    />
   );
 }
