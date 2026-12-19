@@ -13,7 +13,8 @@ const normalize = (value: string) =>
   value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 const SIZES = {
   md: "h-12 w-[38px] text-xl",
-  lg: "h-[58px] w-[46px] text-[26px]",
+  // Narrower under 380 px, so all six cells fit a 320 px phone.
+  lg: "h-[50px] w-[34px] text-[22px] min-[380px]:h-[58px] min-[380px]:w-[46px] min-[380px]:text-[26px]",
 };
 
 /** Six code cells over one real input: cells spring as they fill, shake on a bad code, and turn green on a good one.

@@ -1,48 +1,43 @@
-import { Link } from "react-router";
-import { HomeIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import BoxShareButton from "@/components/BoxShareButton";
-import TextContent from "@/components/content/TextContent";
+import { TextPage } from "@/components/TextPage";
 
-const WHY_PAGE_MARKDOWN = `
-# Why we built Box?
-
-I see the people that build products and services and showcase them to the world and I always wanted to do that, I have built a lot for other people and my job but I dont think I am getting any better. So this project serves two things, one is to build something useful and the other is to build in public.
-
-This is my the github link to the project: [box](https://github.com/saifuddm/box). The repository is public and I would love to get feedback on the code, design, and ideas.
-
-# What do we use Box for?
-
-- I create grocery lists and share with my family so they can add anything I missed, and because it gets deleted in 24 hours there is pressure for me to actually go and buy the grocery haha.
-- I use it to pass information between my devices from Iphone to Windows without having to sign in to anything, why not google drive? IDK
-- Used it one time to plan a party with friends. Food options, activities, locations.
-- My friend one time used it to send a PDF document to the public print computers.
-`;
+const USES = [
+  [
+    "Grocery lists",
+    "Shared with family so they can add anything I missed. It's gone in 24 hours, so I actually go shopping.",
+  ],
+  [
+    "iPhone to Windows",
+    "Passing things between devices without signing in to anything.",
+  ],
+  ["Planning a party", "Food options, activities, and locations with friends."],
+  ["Public printers", "A friend sent a PDF to a library print computer."],
+];
 
 export default function WhyPage() {
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16">
-      <div className="flex flex-row space-x-2 items-center">
-        <Button variant="outline" size="icon" asChild>
-          <Link to="/" aria-label="Home">
-            <HomeIcon className="w-4 h-4" />
-          </Link>
-        </Button>
-        <h2 className="text-2xl font-mono">/why</h2>
+    <TextPage
+      title="Why we built Box"
+      lead="To build something useful, and to build it in public. The code is open on GitHub, and feedback on the code, design, and ideas is welcome."
+    >
+      <h2 className="m-0 text-2xl leading-[30px] font-semibold">
+        What we use it for
+      </h2>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3.5">
+        {USES.map(([title, text]) => (
+          <div key={title} className="panel content-start gap-1 p-[18px]">
+            <h3 className="m-0 mb-0.5 text-base font-semibold">{title}</h3>
+            <div className="muted">{text}</div>
+          </div>
+        ))}
       </div>
-      <div id="actions" className="flex gap-2 sticky top-6 justify-end">
-        <BoxShareButton boxName="why" boxId="why" />
-      </div>
-      <div
-        id="content"
-        className="grid grid-cols-1 lg:grid-cols-3 gap-2 col-span-2 lg:col-span-1 content-start"
+      <a
+        className="btn justify-self-start"
+        href="https://github.com/saifuddm/box"
+        target="_blank"
+        rel="noreferrer"
       >
-        <TextContent
-          id="why"
-          content={WHY_PAGE_MARKDOWN}
-          className="lg:col-span-3"
-        />
-      </div>
-    </div>
+        saifuddm/box on GitHub
+      </a>
+    </TextPage>
   );
 }

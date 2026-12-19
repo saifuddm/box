@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { inferUploadKind } from "@/lib/api";
+import { inferUploadKind, type BoxItem } from "@/lib/api";
 
 /** Whether a paste or key press came from a field the person is typing in. */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -75,4 +75,58 @@ export function timeAgo(then: number, now: number): string {
 export function asLink(body: string | null): string | null {
   const text = body?.trim() ?? "";
   return /^https?:\/\/\S+$/i.test(text) ? text : null;
+}
+
+/** A short name for an item, for button labels and announcements: a note's first line, a link's site, or a file's name. */
+export function itemLabel(item: BoxItem): string {
+  if (item.kind !== "text") return item.filename ?? "file";
+  const link = asLink(item.body);
+  if (link) {
+    try {
+      return new URL(link).hostname.replace(/^www\./, "");
+    } catch {
+      return "link";
+    }
+  }
+  const first =
+    (item.body ?? "")
+      .split("\n")
+      .map((l) =>
+        l
+          .replace(/^[\s>#]*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?/, "")
+          // Links and emphasis read as their text.
+          .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/[*_`~]+/g, "")
+          .trim(),
+      )
+      .find(Boolean) ?? "";
+  return first
+    ? `“${first.length > 40 ? `${first.slice(0, 39)}…` : first}”`
+    : "note";
+}
+
+/**
+ * Ticks or unticks the Markdown task on one line of a note, counting lines from 0. Returns the note unchanged when
+ * that line has no task.
+ */
+export function toggleTask(body: string, line: number): string {
+  const lines = body.split("\n");
+  const at = lines[line];
+  if (at === undefined) return body;
+  lines[line] = at.replace(
+    /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/,
+    (_, lead: string, mark: string) => `${lead}${mark === " " ? "x" : " "}]`,
+  );
+  return lines.join("\n");
+}
+
+/**
+ * Puts items in the order of `ids`, oldest first like the API. Items `ids` doesn't name, such as ones another device
+ * just added, go at the newest end.
+ */
+export function inOrder(items: BoxItem[], ids: string[]): BoxItem[] {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  const known = items.filter((i) => rank.has(i.id));
+  known.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  return [...known, ...items.filter((i) => !rank.has(i.id))];
 }

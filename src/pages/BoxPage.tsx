@@ -1,25 +1,58 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { Loader2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import PasswordDialog from "@/components/PasswordDialog";
 import { BoxView } from "@/components/box/BoxView";
+import {
+  ErrorScreen,
+  ExpiredScreen,
+  LoadingScreen,
+  LockedScreen,
+  NotFoundScreen,
+} from "@/components/box/BoxScreens";
 import {
   addTextItem,
   ApiError,
   createPairingCode,
   deleteBox,
+  deleteItem,
   getBox,
   getBoxMeta,
+  reorderItems,
+  updateTextItem,
   uploadFileToBox,
   type BoxDetail,
   type BoxItem,
   type BoxMeta,
 } from "@/lib/api";
+import { inOrder } from "@/lib/box-helpers";
 
+/**
+ * The Worker's items in this page's order, with new ones at the newest end. Notes with a save still on its way keep
+ * this page's text; every other item takes the Worker's, which may be newer. Items the Worker no longer has are dropped.
+ */
+function mergeSnapshot(
+  server: BoxItem[],
+  local: BoxItem[],
+  saving: ReadonlyMap<string, number>,
+): BoxItem[] {
+  const mine = new Map(local.map((i) => [i.id, i]));
+  const merged = server.map((s) => {
+    const l = mine.get(s.id);
+    return l && saving.has(s.id) ? { ...s, body: l.body } : s;
+  });
+  return inOrder(
+    merged,
+    local.map((i) => i.id),
+  );
+}
+
+// Keyed by the box ID, so moving between boxes (such as Back from a new box) starts from a clean load.
 export default function BoxPage() {
-  const { id: boxId = "" } = useParams();
+  const { id = "" } = useParams();
+  return <BoxRoute key={id} boxId={id} />;
+}
+
+function BoxRoute({ boxId }: { boxId: string }) {
   const navigate = useNavigate();
 
   const [meta, setMeta] = useState<BoxMeta | null>(null);
@@ -31,6 +64,10 @@ export default function BoxPage() {
   >("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  /** Counts changes made on this page, so a refetch can tell whether it's already out of date. */
+  const changes = useRef(0);
+  /** Saves of each note's text not yet answered, by item ID. */
+  const saving = useRef(new Map<string, number>());
 
   useEffect(() => {
     let active = true;
@@ -73,7 +110,9 @@ export default function BoxPage() {
           }
           setLoadError(err.message);
         } else {
-          setLoadError("Could not load box. Please try again.");
+          setLoadError(
+            "Couldn't reach Box. Check your connection and try again.",
+          );
         }
         setLoadState("error");
       }
@@ -130,23 +169,13 @@ export default function BoxPage() {
     void check();
   }, [boxId]);
 
+  // A refetch made while an add was in flight can already hold the new item, so adds skip IDs the page has.
   const addItems = useCallback((added: BoxItem[]) => {
-    setItems((prev) => [...prev, ...added]);
-    setBox((prev) =>
-      prev
-        ? {
-            ...prev,
-            // The Worker counts only uploads toward storage, not notes.
-            bytesUsed:
-              prev.bytesUsed +
-              added.reduce(
-                (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
-                0,
-              ),
-            itemCount: prev.itemCount + added.length,
-          }
-        : prev,
-    );
+    changes.current++;
+    setItems((prev) => {
+      const have = new Set(prev.map((i) => i.id));
+      return [...prev, ...added.filter((i) => !have.has(i.id))];
+    });
   }, []);
 
   const addText = useCallback(
@@ -200,7 +229,156 @@ export default function BoxPage() {
     [boxId, addItems],
   );
 
-  const requestCode = useCallback(() => createPairingCode(boxId), [boxId]);
+  // One code request at a time, from the card, menu, and ⌘K alike, so the code the page shows last is the one the
+  // Worker made last.
+  const codeQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const requestCode = useCallback(
+    (force: boolean) => {
+      const run = codeQueue.current.then(() =>
+        createPairingCode(boxId, force ? { force: true } : undefined),
+      );
+      codeQueue.current = run.catch(() => {});
+      return run;
+    },
+    [boxId],
+  );
+
+  // Edits, reorders, and deletes go to the Worker one at a time, in the order they were made, so the last one wins.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueue = useCallback(<T,>(task: () => Promise<T>) => {
+    const run = queue.current.then(task);
+    queue.current = run.catch(() => {});
+    return run;
+  }, []);
+
+  // After a failed change, show what the Worker has. It waits for the changes already queued, and starts over if
+  // another change is made while it loads, so it never undoes one.
+  const resync = useCallback(() => {
+    const load = async () => {
+      const seen = changes.current;
+      const detail = await getBox(boxId);
+      if (seen !== changes.current) {
+        void enqueue(load).catch(() => {});
+        return;
+      }
+      setBox(detail);
+      setItems(detail.items);
+    };
+    // When it fails too, the next load or action shows the error.
+    enqueue(load).catch(() => {});
+  }, [boxId, enqueue]);
+
+  const editText = useCallback(
+    (itemId: string, body: string) => {
+      changes.current++;
+      setItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, body } : i)),
+      );
+      const pending = saving.current;
+      pending.set(itemId, (pending.get(itemId) ?? 0) + 1);
+      enqueue(() => updateTextItem(boxId, itemId, body))
+        .finally(() => {
+          const left = (pending.get(itemId) ?? 1) - 1;
+          if (left) pending.set(itemId, left);
+          else pending.delete(itemId);
+        })
+        .catch((err: unknown) => {
+          toast.error(
+            err instanceof Error ? err.message : "Couldn't save that change.",
+          );
+          resync();
+        });
+    },
+    [boxId, enqueue, resync],
+  );
+
+  const reorder = useCallback(
+    (itemIds: string[]) => {
+      changes.current++;
+      setItems((prev) => inOrder(prev, itemIds));
+      enqueue(async () => {
+        try {
+          await reorderItems(boxId, itemIds);
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 409)) throw err;
+          // Another device added or deleted an item. Save this order for the items left, with new ones on top, and
+          // fold the Worker's list into the page without undoing saves still on their way.
+          const detail = await getBox(boxId);
+          const keep = new Map(saving.current);
+          setItems((prev) => mergeSnapshot(detail.items, prev, keep));
+          await reorderItems(
+            boxId,
+            inOrder(detail.items, itemIds).map((i) => i.id),
+          );
+        }
+      }).catch((err: unknown) => {
+        toast.error(
+          err instanceof Error ? err.message : "Couldn't save the new order.",
+        );
+        resync();
+      });
+    },
+    [boxId, enqueue, resync],
+  );
+
+  const removeItem = useCallback(
+    async (itemId: string) => {
+      try {
+        await enqueue(() => deleteItem(boxId, itemId));
+      } catch (err) {
+        // Already gone, such as when another device deleted it.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+      changes.current++;
+      setItems((prev) => prev.filter((i) => i.id !== itemId));
+    },
+    [boxId, enqueue],
+  );
+
+  // A note that is a single https link gets its preview in the background. Until it arrives, check every few
+  // seconds, a few times; an empty preview means the Worker tried and found nothing.
+  const waitingForPreview = items
+    .filter(
+      (i) =>
+        i.kind === "text" &&
+        i.linkMeta === null &&
+        /^https:\/\/\S+$/i.test(i.body?.trim() ?? ""),
+    )
+    .map((i) => i.id)
+    .join();
+  useEffect(() => {
+    if (!waitingForPreview || loadState !== "ready") return;
+    let tries = 0;
+    let timer = 0;
+    let live = true;
+    const poll = () => {
+      timer = window.setTimeout(
+        async () => {
+          try {
+            const detail = await getBox(boxId);
+            if (!live) return;
+            const meta = new Map(detail.items.map((i) => [i.id, i.linkMeta]));
+            setItems((prev) =>
+              prev.map((i) =>
+                i.linkMeta === null && meta.get(i.id)
+                  ? { ...i, linkMeta: meta.get(i.id) ?? null }
+                  : i,
+              ),
+            );
+          } catch {
+            // Try again on the next round.
+          }
+          if (live && ++tries < 4) poll();
+        },
+        2000 * (tries + 1),
+      );
+    };
+    poll();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [boxId, waitingForPreview, loadState]);
 
   const removeBox = useCallback(async () => {
     await deleteBox(boxId);
@@ -208,54 +386,24 @@ export default function BoxPage() {
     navigate("/", { replace: true });
   }, [boxId, navigate]);
 
-  if (loadState === "loading") {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 motion-safe:animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (loadState === "not-found" || loadState === "expired") {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
-        <h1 className="text-3xl font-bold">
-          {loadState === "expired" ? "Box Expired" : "Box Not Found"}
-        </h1>
-        <p className="text-muted-foreground max-w-md">
-          {loadState === "expired"
-            ? "This box passed its 24-hour lifetime and is no longer accessible."
-            : "This box does not exist or has already been deleted."}
-        </p>
-        <div className="flex gap-3 mt-2">
-          <Button asChild>
-            <Link to="/create">Create New Box</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/">Home</Link>
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
+  if (loadState === "loading") return <LoadingScreen />;
+  if (loadState === "not-found") return <NotFoundScreen />;
+  if (loadState === "expired") return <ExpiredScreen />;
   if (loadState === "error") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
-        <h1 className="text-2xl font-bold">Something went wrong</h1>
-        <p className="text-muted-foreground">{loadError}</p>
-        <Button onClick={triggerReload}>Retry</Button>
-      </div>
+      <ErrorScreen
+        message={loadError ?? "Couldn't load the box. Try again."}
+        onRetry={triggerReload}
+      />
     );
   }
-
   if (loadState === "locked" && meta && meta.passSalt) {
     return (
-      <PasswordDialog
+      <LockedScreen
         boxId={meta.id}
-        boxName={meta.name}
+        name={meta.name}
         passSalt={meta.passSalt}
-        onUnlocked={triggerReload}
+        onReload={triggerReload}
       />
     );
   }
@@ -267,7 +415,11 @@ export default function BoxPage() {
       name={box.name}
       passwordProtected={box.passwordProtected}
       expiresAt={box.expiresAt}
-      bytesUsed={box.bytesUsed}
+      // The Worker counts uploads toward storage, not notes, so this matches its total for the items shown.
+      bytesUsed={items.reduce(
+        (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
+        0,
+      )}
       maxBytes={box.maxBytes}
       maxItems={box.maxItems}
       items={items}
@@ -276,6 +428,9 @@ export default function BoxPage() {
       previews={previews}
       addText={addText}
       addFiles={addFiles}
+      editText={editText}
+      deleteItem={removeItem}
+      reorder={reorder}
       requestCode={requestCode}
       deleteBox={removeBox}
       onExpire={onExpire}

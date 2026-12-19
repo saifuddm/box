@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -17,20 +19,31 @@ import { toast } from "sonner";
 import {
   Clipboard,
   Clock,
+  Command as CommandIcon,
   Link2,
   Loader2,
   Lock,
   Paperclip,
   Plus,
   Smartphone,
+  StickyNote,
   Trash2,
 } from "lucide-react";
 import { HeaderLink, SiteHeader } from "@/components/SiteHeader";
 import { BoxIcon } from "@/components/BoxIcon";
 import { Chip, Rolling } from "@/components/motion/NumberChip";
 import { LazyMascot } from "@/components/motion/LazyMascot";
+import { useSfx } from "@/components/motion/useSfx";
+import { useTheme } from "@/components/ThemeProvider";
+import {
+  shortcut,
+  useCommands,
+  usePageCommands,
+  type PageCommand,
+} from "@/components/command/useCommands";
+import { celebrateFirstItem } from "@/lib/celebrate";
 import { HandoffCard } from "@/components/box/HandoffCard";
-import { ItemCard } from "@/components/box/ItemCard";
+import { ItemCard, type SortHandle } from "@/components/box/ItemCard";
 import { MoreMenu, type MenuItem } from "@/components/box/MoreMenu";
 import {
   AlertDialog,
@@ -43,7 +56,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { BoxItem } from "@/lib/api";
-import { getClipboardFiles, isTypingTarget, useNow } from "@/lib/box-helpers";
+import {
+  getClipboardFiles,
+  isTypingTarget,
+  itemLabel,
+  toggleTask,
+  useNow,
+} from "@/lib/box-helpers";
 import { containsHtmlElements } from "@/lib/markdown";
 import { useMedia } from "@/lib/use-media";
 
@@ -51,6 +70,21 @@ const HOUR = 3600e3;
 const MB = 1024 * 1024;
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 const HTML_ERROR = "HTML isn't allowed in notes. Use Markdown instead.";
+
+// dnd-kit loads when someone first reaches for a grip, so it stays out of the box page's first download.
+type Sorting = typeof import("@/components/box/SortableList");
+let sorting: Sorting | null = null;
+let sortingLoad: Promise<Sorting> | null = null;
+function loadSorting() {
+  sortingLoad ??= import("@/components/box/SortableList").then(
+    (m) => (sorting = m),
+    (e: unknown) => {
+      sortingLoad = null;
+      throw e;
+    },
+  );
+  return sortingLoad;
+}
 
 export interface BoxViewProps {
   name: string;
@@ -70,8 +104,16 @@ export interface BoxViewProps {
   /** Each returns whether the items were added; it reports its own errors. */
   addText: (text: string) => Promise<boolean>;
   addFiles?: (files: File[]) => Promise<boolean>;
-  /** Without it, there's no handoff card or pairing code, as in the demo. */
-  requestCode?: () => Promise<{ code: string; expiresAt: number }>;
+  /** Replaces a note's text at once and saves it in the background, reporting its own errors. */
+  editText: (itemId: string, body: string) => void;
+  /** Called once the undo toast has gone. Throws with a message when the item couldn't be deleted. */
+  deleteItem: (itemId: string) => Promise<void>;
+  /** Puts the items in this order, oldest first, at once, and saves it in the background. */
+  reorder: (itemIds: string[]) => void;
+  /** Without it, there's no handoff card or pairing code, as in the demo. With force, the code is always new. */
+  requestCode?: (
+    force: boolean,
+  ) => Promise<{ code: string; expiresAt: number }>;
   /** Throws with a message when the box couldn't be deleted. */
   deleteBox?: () => Promise<void>;
   onExpire?: () => void;
@@ -81,8 +123,18 @@ export interface BoxViewProps {
 
 /** The box page's layout: header with stats, composer, items, and the handoff card. Data and actions come in as props. */
 export function BoxView(props: BoxViewProps) {
-  const { name, items, addText, addFiles, requestCode, deleteBox, onExpire } =
-    props;
+  const {
+    name,
+    items,
+    addText,
+    addFiles,
+    editText,
+    deleteItem,
+    reorder,
+    requestCode,
+    deleteBox,
+    onExpire,
+  } = props;
   const phone = useMedia("(max-width: 640px)");
   const reduce = useReducedMotion();
   const [draft, setDraft] = useState("");
@@ -93,10 +145,40 @@ export function BoxView(props: BoxViewProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** Items waiting out their undo toast, hidden until they're deleted or brought back. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  /** Bumped by the menu's New pairing code. */
+  const [freshCode, setFreshCode] = useState(0);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const handoff = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const { sfx, buzz } = useSfx();
+  const { resolvedTheme } = useTheme();
+  const { openMenu } = useCommands();
+  // While this view is mounted, items only increase through adds made here (a reload remounts it), so each
+  // increase gets a pop, and going from none to some gets the first-item celebration. This follows what was
+  // actually added, even when part of a batch failed.
+  const itemCount = useRef(items.length);
+  useEffect(() => {
+    const before = itemCount.current;
+    itemCount.current = items.length;
+    if (items.length <= before) return;
+    sfx("pop");
+    buzz(12);
+    if (before > 0) return;
+    // The demo has no box ID, so it celebrates once per device as "demo".
+    void celebrateFirstItem(
+      props.boxId ?? "demo",
+      title.current,
+      resolvedTheme,
+    ).then((first) => {
+      if (!first) return;
+      sfx("chime");
+      toast("Your box has its first item");
+    });
+  }, [items.length, sfx, buzz, props.boxId, resolvedTheme]);
 
   const now = useNow(1000);
   const left = Math.max(0, props.expiresAt - now);
@@ -113,6 +195,206 @@ export function BoxView(props: BoxViewProps) {
   // Items present when the page opened don't get the arrival animation.
   const [initialIds] = useState(() => new Set(items.map((i) => i.id)));
   const newestFirst = useMemo(() => [...items].reverse(), [items]);
+  const visible = useMemo(
+    () => newestFirst.filter((i) => !hidden.has(i.id)),
+    [newestFirst, hidden],
+  );
+  const labels = useMemo(
+    () => new Map(items.map((i) => [i.id, itemLabel(i)])),
+    [items],
+  );
+
+  const [sort, setSort] = useState(sorting);
+  const [sortLoading, setSortLoading] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  // Swapping in the sortable list remounts the cards, so focus inside the list goes back to the same button.
+  const refocus = useRef<{ id: string; label: string } | null>(null);
+  const pointerHeld = useRef(false);
+  const stopWaiting = useRef<(() => void) | null>(null);
+  const sortable = visible.length > 1;
+  const wantSorting = useCallback(() => {
+    if (sorting || !sortable || stopWaiting.current) return;
+    setSortLoading(true);
+    // The swap waits while a pointer is down or text in the list is selected, which a remount would end.
+    const swap = (m: Sorting) => {
+      const selection = document.getSelection();
+      if (
+        pointerHeld.current ||
+        (selection &&
+          !selection.isCollapsed &&
+          list.current?.contains(selection.anchorNode))
+      )
+        return false;
+      const el = document.activeElement;
+      const id = el?.closest("[data-item-id]")?.getAttribute("data-item-id");
+      const label = el?.getAttribute("aria-label");
+      refocus.current = id && label ? { id, label } : null;
+      setSort(m);
+      setSortLoading(false);
+      return true;
+    };
+    let live = true;
+    stopWaiting.current = () => {
+      live = false;
+    };
+    loadSorting().then(
+      (m) => {
+        if (!live || swap(m)) {
+          stopWaiting.current = null;
+          return;
+        }
+        const again = () => {
+          if (live && !swap(m)) return;
+          stopWaiting.current?.();
+        };
+        document.addEventListener("selectionchange", again);
+        window.addEventListener("pointerup", again);
+        window.addEventListener("pointercancel", again);
+        stopWaiting.current = () => {
+          live = false;
+          stopWaiting.current = null;
+          document.removeEventListener("selectionchange", again);
+          window.removeEventListener("pointerup", again);
+          window.removeEventListener("pointercancel", again);
+        };
+      },
+      () => {
+        stopWaiting.current = null;
+        if (live) setSortLoading(false);
+      },
+    );
+  }, [sortable]);
+  useEffect(() => {
+    const down = () => (pointerHeld.current = true);
+    const up = () => (pointerHeld.current = false);
+    // Capture, so the swap's own pointerup listener sees the pointer as released.
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      stopWaiting.current?.();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const was = refocus.current;
+    refocus.current = null;
+    if (!was) return;
+    document
+      .querySelector<HTMLElement>(
+        `[data-item-id="${CSS.escape(was.id)}"] [aria-label="${CSS.escape(was.label)}"]`,
+      )
+      ?.focus();
+  }, [sort]);
+
+  const move = (activeId: string, overId: string) => {
+    const ids = newestFirst.map((i) => i.id);
+    const from = ids.indexOf(activeId);
+    const to = ids.indexOf(overId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    reorder(ids.reverse());
+    sfx("tick");
+  };
+
+  // A drag that starts before dnd-kit has loaded still counts: when its pointer lifts, the card moves to the card
+  // under it. The press also starts loading, so the next drag is a real one.
+  const latestMove = useRef(move);
+  useEffect(() => {
+    latestMove.current = move;
+  });
+  const firstDrag = (itemId: string, e: ReactPointerEvent) => {
+    // Only the primary button, like dnd-kit, and only until the sortable list is showing.
+    if (sort || !sortable || !e.isPrimary || e.button !== 0) return;
+    wantSorting();
+    const pointer = e.pointerId;
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      if (ev.type !== "pointerup") return;
+      const over = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest("[data-item-id]")
+        ?.getAttribute("data-item-id");
+      if (over && over !== itemId) latestMove.current(itemId, over);
+    };
+    // Capture, so this runs before the sortable list swaps in on the same release.
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
+  };
+
+  const toggle = (item: BoxItem, line: number) => {
+    const body = toggleTask(item.body ?? "", line);
+    if (body === item.body) return;
+    editText(item.id, body);
+    sfx("tick");
+    buzz(6);
+  };
+
+  // The item hides at once, and the request goes out when its undo toast has gone.
+  // A ref, so a second press during the card's slide-out can't start a second toast.
+  const removing = useRef(new Set<string>());
+  const removeItem = (item: BoxItem) => {
+    if (removing.current.has(item.id)) return;
+    removing.current.add(item.id);
+    const label = labels.get(item.id) ?? "item";
+    const at = visible.findIndex((i) => i.id === item.id);
+    const next = visible[at + 1] ?? visible[at - 1];
+    const hadFocus = document
+      .querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)
+      ?.contains(document.activeElement);
+    const show = () => {
+      removing.current.delete(item.id);
+      setHidden((h) => {
+        const left = new Set(h);
+        left.delete(item.id);
+        return left;
+      });
+    };
+    setHidden((h) => new Set(h).add(item.id));
+    sfx("swish");
+    buzz(8);
+    if (hadFocus)
+      requestAnimationFrame(() =>
+        (next
+          ? document.querySelector<HTMLElement>(
+              `[data-item-id="${CSS.escape(next.id)}"] [aria-label^="Delete "]`,
+            )
+          : composer.current
+        )?.focus(),
+      );
+
+    let settled = false;
+    const commit = () => {
+      if (settled) return;
+      settled = true;
+      deleteItem(item.id).then(show, (err: unknown) => {
+        show();
+        toast.error(
+          err instanceof Error ? err.message : `Couldn't delete ${label}.`,
+        );
+      });
+    };
+    toast(`Deleted ${label}`, {
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (settled) return;
+          settled = true;
+          show();
+        },
+      },
+      // The toast can't be swiped away, so Undo stays until the five seconds are up. onDismiss covers a toast
+      // removed by code.
+      dismissible: false,
+      onAutoClose: commit,
+      onDismiss: commit,
+    });
+  };
 
   // One add at a time. Anything that arrives meanwhile, such as a paste or a drop, is turned away with a message instead of vanishing.
   const busyRef = useRef(false);
@@ -178,6 +460,7 @@ export function BoxView(props: BoxViewProps) {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(props.shareUrl);
+      sfx("tick");
       toast("Link copied");
     } catch {
       toast.error("Couldn't copy the link.");
@@ -190,6 +473,25 @@ export function BoxView(props: BoxViewProps) {
       behavior: reduce ? "auto" : "smooth",
       block: "center",
     });
+  };
+
+  // The card may not be open yet on a phone, so the next request it makes is the forced one.
+  const forceNext = useRef(false);
+  const codeFor = useCallback(
+    (force: boolean) => {
+      const f = force || forceNext.current;
+      forceNext.current = false;
+      return requestCode
+        ? requestCode(f)
+        : Promise.reject(new Error("This box has no pairing codes."));
+    },
+    [requestCode],
+  );
+  const newCode = () => {
+    forceNext.current = true;
+    setFreshCode((n) => n + 1);
+    showHandoff();
+    sfx("tick");
   };
 
   // N focuses the composer, paste anywhere adds, and files dropped anywhere upload.
@@ -258,6 +560,61 @@ export function BoxView(props: BoxViewProps) {
     };
   }, [addFiles, addFromClipboard, run]);
 
+  const commands: PageCommand[] = [
+    {
+      id: "note",
+      label: "Add a note",
+      icon: <StickyNote className="size-4" />,
+      hint: "N",
+      run: () => composer.current?.focus(),
+    },
+    {
+      id: "paste",
+      label: "Paste from clipboard",
+      icon: <Clipboard className="size-4" />,
+      hint: shortcut("V"),
+      run: () => void pasteButton(),
+    },
+    ...(addFiles
+      ? [
+          {
+            id: "attach",
+            label: "Attach files",
+            icon: <Paperclip className="size-4" />,
+            run: () => fileInput.current?.click(),
+          },
+        ]
+      : []),
+    {
+      id: "link",
+      label: "Copy box link",
+      icon: <Link2 className="size-4" />,
+      run: () => void copyLink(),
+    },
+    ...(requestCode
+      ? [
+          {
+            id: "code",
+            label: "New pairing code",
+            icon: <Smartphone className="size-4" />,
+            run: newCode,
+          },
+        ]
+      : []),
+    ...(deleteBox
+      ? [
+          {
+            id: "delete",
+            label: "Delete this box…",
+            icon: <Trash2 className="size-4" />,
+            danger: true,
+            run: () => setConfirmDelete(true),
+          },
+        ]
+      : []),
+  ];
+  usePageCommands(name, commands);
+
   const menu: MenuItem[] = [
     {
       label: "Copy link",
@@ -267,12 +624,21 @@ export function BoxView(props: BoxViewProps) {
     ...(requestCode
       ? [
           {
-            label: "Show pairing code",
+            label: "New pairing code",
             icon: <Smartphone className="size-4" />,
-            run: showHandoff,
+            run: newCode,
           },
         ]
       : []),
+    {
+      label: "All commands",
+      icon: <CommandIcon className="size-4" />,
+      run: () => {
+        // Focus the menu button first, so closing the command menu returns there instead of to a removed menu item.
+        moreButton.current?.focus();
+        openMenu();
+      },
+    },
     ...(deleteBox
       ? [
           {
@@ -289,7 +655,8 @@ export function BoxView(props: BoxViewProps) {
   const handoffCard = requestCode && (
     <HandoffCard
       url={props.shareUrl}
-      requestCode={requestCode}
+      requestCode={codeFor}
+      fresh={freshCode}
       onClose={phone ? () => setHandoffOpen(false) : undefined}
     />
   );
@@ -302,7 +669,10 @@ export function BoxView(props: BoxViewProps) {
 
       <div className="flex items-start gap-4 pt-3 pb-4 sm:items-end sm:pt-7 sm:pb-[22px]">
         <div className="min-w-0 flex-1">
-          <h1 className="m-0 font-mono text-[28px] leading-8 font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[34px] sm:leading-10">
+          <h1
+            ref={title}
+            className="m-0 font-mono text-[28px] leading-8 font-semibold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[34px] sm:leading-10"
+          >
             {props.passwordProtected && (
               <Lock
                 className="mr-2 inline size-[22px] align-middle text-sub"
@@ -338,7 +708,7 @@ export function BoxView(props: BoxViewProps) {
             </Chip>
             <Chip>
               <NumberFlow
-                value={items.length}
+                value={visible.length}
                 suffix={` of ${props.maxItems} items`}
               />
             </Chip>
@@ -506,26 +876,57 @@ export function BoxView(props: BoxViewProps) {
           </form>
 
           <div className="mt-4">
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
               <EmptyState files={Boolean(addFiles)} />
             ) : (
-              <ul
-                className="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2.5 p-0"
-                aria-label={`Items in ${name}`}
+              <SortableItems
+                sorting={sort}
+                ids={visible.map((i) => i.id)}
+                labelFor={(id) => labels.get(id) ?? "item"}
+                onMove={move}
               >
-                <AnimatePresence initial={false}>
-                  {newestFirst.map((item) => (
-                    <ItemCard
-                      key={item.id}
-                      item={item}
-                      boxId={props.boxId}
-                      preview={props.previews?.[item.id]}
-                      fresh={!initialIds.has(item.id)}
-                      now={now}
-                    />
-                  ))}
-                </AnimatePresence>
-              </ul>
+                <ul
+                  ref={list}
+                  className="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0"
+                  aria-label={`Items in ${name}`}
+                >
+                  <AnimatePresence initial={false}>
+                    {visible.map((item) => {
+                      const card = (handle?: SortHandle) => (
+                        <ItemCard
+                          key={item.id}
+                          item={item}
+                          boxId={props.boxId}
+                          preview={props.previews?.[item.id]}
+                          fresh={!initialIds.has(item.id)}
+                          now={now}
+                          label={labels.get(item.id) ?? "item"}
+                          sort={handle}
+                          onGripIntent={wantSorting}
+                          sortLoading={sortLoading}
+                          onGripDown={(e) => firstDrag(item.id, e)}
+                          onDelete={() => removeItem(item)}
+                          onToggle={(line) => toggle(item, line)}
+                        />
+                      );
+                      return sort ? (
+                        <sort.SortableRow key={item.id} id={item.id}>
+                          {card}
+                        </sort.SortableRow>
+                      ) : (
+                        card()
+                      );
+                    })}
+                  </AnimatePresence>
+                </ul>
+              </SortableItems>
+            )}
+            {visible.length > 1 && (
+              <p className="muted mt-1 mb-0">
+                {phone
+                  ? "Drag ⠿ to reorder. Swipe a card left to delete it."
+                  : "Drag ⠿ to reorder, or press × to delete a card."}
+              </p>
             )}
           </div>
         </div>
@@ -595,6 +996,8 @@ export function BoxView(props: BoxViewProps) {
                   setDeleteError(null);
                   try {
                     await deleteBox();
+                    sfx("swish");
+                    buzz(20);
                   } catch (err) {
                     setDeleteError(
                       err instanceof Error
@@ -616,6 +1019,25 @@ export function BoxView(props: BoxViewProps) {
         </AlertDialog>
       )}
     </div>
+  );
+}
+
+/** The list inside dnd-kit's context once it has loaded, or on its own until then. */
+function SortableItems({
+  sorting,
+  children,
+  ...list
+}: {
+  sorting: Sorting | null;
+  ids: string[];
+  labelFor: (id: string) => string;
+  onMove: (activeId: string, overId: string) => void;
+  children: ReactNode;
+}) {
+  return sorting ? (
+    <sorting.SortableList {...list}>{children}</sorting.SortableList>
+  ) : (
+    children
   );
 }
 

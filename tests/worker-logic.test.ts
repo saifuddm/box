@@ -3,6 +3,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveAuthKey, generateSaltHex } from "../src/lib/crypto";
+import { inOrder, itemLabel, toggleTask } from "../src/lib/box-helpers";
+import { readScan } from "../src/lib/qr-scan";
 import { app } from "../worker/index";
 import {
   fetchLinkMeta,
@@ -1059,5 +1061,110 @@ describe("link preview images", () => {
         : net.fetch(input, init)) as typeof fetch;
     const meta = await fetchLinkMeta(new URL("https://news.example/"), { fetch: slowFetch, timeoutMs: 100 });
     expect(meta).toEqual({ title: "Story", siteName: null, image: null });
+  });
+});
+
+describe("readScan", () => {
+  const origin = "https://box.example";
+
+  it("opens box pages on this site only", () => {
+    const id = "ti4C-DmZTANZ5k-tuTVZ6w";
+    expect(readScan(`https://box.example/${id}`, origin)).toEqual({
+      path: `/${id}`,
+    });
+    expect(readScan("https://box.example/demo", origin)).toEqual({
+      path: "/demo",
+    });
+    expect(readScan(`https://evil.example/${id}`, origin)).toBeNull();
+    expect(
+      readScan(`https://box.example.evil.example/${id}`, origin),
+    ).toBeNull();
+    expect(readScan("javascript:alert(1)", origin)).toBeNull();
+    // Other pages on the site aren't boxes.
+    for (const page of ["/", "/about", "/open", "/ti4C-DmZTANZ5k", `/${id}/x`])
+      expect(readScan(`https://box.example${page}`, origin)).toBeNull();
+  });
+
+  it("reads pairing codes with or without the dash", () => {
+    expect(readScan(" k7m-9p2 ", origin)).toEqual({ code: "K7M9P2" });
+    expect(readScan("K7M9P2", origin)).toEqual({ code: "K7M9P2" });
+    expect(readScan("K7M-9P", origin)).toBeNull();
+  });
+});
+
+describe("checklist toggles", () => {
+  const note = [
+    "# Trip",
+    "- [ ] tickets",
+    "  * [X] passport",
+    "1. [ ] book hotel",
+    "> - [x] quoted",
+    "- not a task [ ]",
+    "```",
+    "- [ ] in code",
+    "```",
+  ].join("\n");
+
+  it("flips only the task on the given line", () => {
+    const lines = (body: string) => body.split("\n");
+    expect(lines(toggleTask(note, 1))[1]).toBe("- [x] tickets");
+    expect(lines(toggleTask(note, 2))[2]).toBe("  * [ ] passport");
+    expect(lines(toggleTask(note, 3))[3]).toBe("1. [x] book hotel");
+    expect(lines(toggleTask(note, 4))[4]).toBe("> - [ ] quoted");
+    // Every other line stays as it was.
+    expect(lines(toggleTask(note, 1)).filter((l, i) => l !== lines(note)[i]))
+      .toHaveLength(1);
+  });
+
+  it("leaves lines without a task alone", () => {
+    expect(toggleTask(note, 0)).toBe(note);
+    expect(toggleTask(note, 5)).toBe(note);
+    expect(toggleTask(note, 40)).toBe(note);
+  });
+});
+
+describe("item helpers", () => {
+  const text = (id: string, body: string) => ({
+    id,
+    kind: "text" as const,
+    body,
+    filename: null,
+    mimeType: null,
+    sizeBytes: body.length,
+    hideContent: false,
+    createdAt: 0,
+    linkMeta: null,
+  });
+
+  it("names items by their first words, site, or file name", () => {
+    expect(itemLabel(text("a", "\n## - [ ] Buy milk\nmore"))).toBe(
+      "“Buy milk”",
+    );
+    expect(itemLabel(text("a", "2. [x] Call Sam"))).toBe("“Call Sam”");
+    expect(itemLabel(text("a", "- [ ] Read **[the guide](#a)**"))).toBe(
+      "“Read the guide”",
+    );
+    expect(itemLabel(text("a", "https://www.example.com/a?b"))).toBe(
+      "example.com",
+    );
+    expect(itemLabel(text("a", "x".repeat(60)))).toBe(`“${"x".repeat(39)}…”`);
+    expect(
+      itemLabel({ ...text("a", ""), kind: "file", filename: "plan.pdf" }),
+    ).toBe("plan.pdf");
+  });
+
+  it("orders items by ID and keeps unknown ones at the newest end", () => {
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => text(id, id));
+    expect(inOrder([a, b, c, d], ["c", "a", "b"]).map((i) => i.id)).toEqual([
+      "c",
+      "a",
+      "b",
+      "d",
+    ]);
+    // IDs for items that are gone are skipped.
+    expect(inOrder([a, b], ["x", "b", "a"]).map((i) => i.id)).toEqual([
+      "b",
+      "a",
+    ]);
   });
 });

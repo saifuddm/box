@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Creating a box, adding a Markdown grocery list and a photo, then getting a pairing code to open it on another device" width="900" />
+  <img src="docs/media/demo.gif" alt="Creating a box, adding a Markdown grocery list and a photo, with the QR code and pairing code ready for another device" width="900" />
 </p>
 
 ---
@@ -37,7 +37,7 @@ Box is for the moments when you need to get something from your phone to a libra
 - **Unlisted by default.** Boxes live at 128-bit random URLs. There is no public search; open a box on another device with its QR code or a pairing code that expires in 10 minutes.
 - **Automatic 24-hour expiry**, plus manual deletion and an hourly cleanup job.
 - **Free-tier friendly.** A hard 5 GB global storage ceiling keeps a deployment inside Cloudflare's free R2 allowance.
-- Light and dark themes (Catppuccin Latte and Macchiato) and a static `/demo` sandbox.
+- Light and dark themes (Catppuccin Latte and Macchiato), a ⌘K command menu, sounds you can turn on, and a static `/demo` sandbox.
 
 ## Screenshots
 
@@ -54,13 +54,13 @@ Screenshots follow your GitHub theme.
     <td width="33%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/box-dark.png" />
-        <img src="docs/media/box-light.png" alt="A box holding a Markdown checklist and a photo, with its expiry countdown and storage usage" />
+        <img src="docs/media/box-light.png" alt="A box holding a photo and a Markdown checklist, with its expiry countdown, storage usage, and the QR code and pairing code for another device" />
       </picture>
     </td>
     <td width="33%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/pair-dark.png" />
-        <img src="docs/media/pair-light.png" alt="Pairing code dialog for opening the box on another device" />
+        <img src="docs/media/pair-light.png" alt="Typing the box's pairing code on another device to open it" />
       </picture>
     </td>
   </tr>
