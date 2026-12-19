@@ -552,6 +552,39 @@ body {
     color: var(--sub);
     font-size: 14px;
   }
+  /* On phones the menu is a sheet along the bottom, lifted above the on-screen keyboard when it's open. */
+  @media (max-width: 640px) {
+    [cmdk-dialog] {
+      top: auto;
+      left: 0;
+      bottom: var(--keyboard, 0px);
+      transform: none;
+      width: 100%;
+      border-radius: 20px 20px 0 0;
+      padding-bottom: env(safe-area-inset-bottom);
+      animation: cmdk-sheet-in 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    [cmdk-input]:focus-visible {
+      border-radius: 0;
+    }
+    [cmdk-list] {
+      max-height: min(70dvh, calc(100dvh - var(--keyboard, 0px) - 140px));
+    }
+    [cmdk-item] {
+      padding: 12px 10px;
+      font-size: 15px;
+    }
+  }
+  @media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+    [cmdk-dialog] {
+      animation: none;
+    }
+  }
+  @keyframes cmdk-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
   .kbd {
     font: 500 12px var(--font-geist-mono);
     padding: 1px 6px;
@@ -602,5 +635,15 @@ body {
     padding: 8px 10px;
     border-radius: 10px;
     background: color-mix(in srgb, var(--red) 10%, transparent);
+  }
+}
+
+/* iOS zooms in on any field with text under 16px when it gets focus, so fields on touch screens use 16px.
+   Unlayered, so it wins over the size utilities on each field. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }

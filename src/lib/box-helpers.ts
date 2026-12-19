@@ -12,6 +12,38 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Copies text. Call it while a tap or key press is being handled: browsers allow the clipboard only then. Where the
+ * Clipboard API is missing or refuses, such as on a plain http address, it copies from a hidden field instead.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("No Clipboard API");
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const before = document.activeElement as HTMLElement | null;
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    // 16px so iOS doesn't zoom in when the field is selected.
+    field.style.cssText =
+      "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    document.body.appendChild(field);
+    field.select();
+    field.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      // Treated as not copied.
+    }
+    field.remove();
+    before?.focus({ preventScroll: true });
+    return ok;
+  }
+}
+
 function extensionFromMimeType(mimeType: string): string {
   const ext = mimeType.split("/")[1]?.split("+")[0];
   if (!ext) return "";

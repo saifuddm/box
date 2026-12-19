@@ -25,6 +25,7 @@ import {
   type BoxMeta,
 } from "@/lib/api";
 import { inOrder } from "@/lib/box-helpers";
+import { forgetBox, rememberBox } from "@/lib/recent-boxes";
 
 /**
  * The Worker's items in this page's order, with new ones at the newest end. Notes with a save still on its way keep
@@ -91,16 +92,19 @@ function BoxRoute({ boxId }: { boxId: string }) {
         const detail = await getBox(boxId);
         if (!active) return;
         setBox(detail);
+        rememberBox(detail);
         setItems(detail.items);
         setLoadState("ready");
       } catch (err) {
         if (!active) return;
         if (err instanceof ApiError) {
           if (err.status === 404) {
+            forgetBox(boxId);
             setLoadState("not-found");
             return;
           }
           if (err.status === 410) {
+            forgetBox(boxId);
             setLoadState("expired");
             return;
           }
@@ -158,6 +162,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
           err instanceof ApiError &&
           (err.status === 410 || err.status === 404)
         ) {
+          forgetBox(boxId);
           setLoadState(err.status === 410 ? "expired" : "not-found");
           return;
         }
@@ -382,6 +387,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
 
   const removeBox = useCallback(async () => {
     await deleteBox(boxId);
+    forgetBox(boxId);
     toast.success("Box deleted immediately.");
     navigate("/", { replace: true });
   }, [boxId, navigate]);

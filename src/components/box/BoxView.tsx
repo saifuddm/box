@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { BoxItem } from "@/lib/api";
 import {
+  copyText,
   getClipboardFiles,
   isTypingTarget,
   itemLabel,
@@ -458,11 +459,10 @@ export function BoxView(props: BoxViewProps) {
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(props.shareUrl);
+    if (await copyText(props.shareUrl)) {
       sfx("tick");
       toast("Link copied");
-    } catch {
+    } else {
       toast.error("Couldn't copy the link.");
     }
   };
@@ -573,6 +573,7 @@ export function BoxView(props: BoxViewProps) {
       label: "Paste from clipboard",
       icon: <Clipboard className="size-4" />,
       hint: shortcut("V"),
+      duringTap: true,
       run: () => void pasteButton(),
     },
     ...(addFiles
@@ -589,6 +590,7 @@ export function BoxView(props: BoxViewProps) {
       id: "link",
       label: "Copy box link",
       icon: <Link2 className="size-4" />,
+      duringTap: true,
       run: () => void copyLink(),
     },
     ...(requestCode
