@@ -46,7 +46,7 @@ import {
   type BoxItem,
   type LinkMeta,
 } from "@/lib/api";
-import { asLink, timeAgo } from "@/lib/box-helpers";
+import { asLink, copyText, timeAgo } from "@/lib/box-helpers";
 import { copyImageToClipboard } from "@/utils/imageClipboard";
 import { useSfx } from "@/components/motion/useSfx";
 import { cn } from "@/lib/utils";
@@ -82,15 +82,6 @@ export interface SortHandle {
   gripProps: ButtonHTMLAttributes<HTMLButtonElement>;
   style: CSSProperties;
   dragging: boolean;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function download(boxId: string, item: BoxItem) {

@@ -13,6 +13,8 @@ export interface PageCommand {
   /** A keyboard shortcut to show beside the label, such as "N". */
   hint?: string;
   danger?: boolean;
+  /** Runs while the tap or key press that chose it is still being handled, as clipboard access requires. */
+  duringTap?: boolean;
   run: () => void;
 }
 
