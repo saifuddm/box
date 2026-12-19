@@ -13,6 +13,16 @@ export interface BoxMeta {
   authenticated: boolean;
 }
 
+/**
+ * A link card's preview. Render title and siteName as plain text. image is an
+ * https URL the browser loads directly.
+ */
+export interface LinkMeta {
+  title: string | null;
+  siteName: string | null;
+  image: string | null;
+}
+
 export interface BoxItem {
   id: string;
   kind: "text" | "image" | "file";
@@ -22,6 +32,12 @@ export interface BoxItem {
   sizeBytes: number;
   hideContent: boolean;
   createdAt: number;
+  /**
+   * null until the Worker has tried to fetch a preview for a note that is a single
+   * https URL (and always null for other items). After a try it is an object,
+   * with every field null when no preview was found.
+   */
+  linkMeta: LinkMeta | null;
 }
 
 export interface BoxDetail {
@@ -129,6 +145,53 @@ export async function addTextItem(
   return data.item;
 }
 
+/** Replaces a text item's whole body. The last write wins. */
+export async function updateTextItem(
+  boxId: string,
+  itemId: string,
+  content: string,
+): Promise<BoxItem> {
+  const res = await fetch(
+    `/api/boxes/${encodeURIComponent(boxId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    },
+  );
+  const data = await parseResponse<{ item: BoxItem }>(res);
+  return data.item;
+}
+
+/** Deletes one ready item (note, link, image, or file) and frees its storage. */
+export async function deleteItem(
+  boxId: string,
+  itemId: string,
+): Promise<{ deleted: boolean }> {
+  const res = await fetch(
+    `/api/boxes/${encodeURIComponent(boxId)}/items/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" },
+  );
+  return parseResponse(res);
+}
+
+/**
+ * Saves a new order. itemIds lists every item getBox returned, in the same
+ * direction: first is the oldest end, last is the newest end. Throws ApiError
+ * with status 409 when the box's items changed; reload and retry.
+ */
+export async function reorderItems(
+  boxId: string,
+  itemIds: string[],
+): Promise<{ itemIds: string[] }> {
+  const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemIds }),
+  });
+  return parseResponse(res);
+}
+
 const SAFE_IMAGE_MIMES = new Set([
   "image/png",
   "image/jpeg",
@@ -227,11 +290,22 @@ export async function getItemSignedUrl(
   return parseResponse(res);
 }
 
+/**
+ * Returns the box's unexpired pairing code, or a new one. With force, always makes
+ * a new code and expires the old one.
+ */
 export async function createPairingCode(
   boxId: string,
+  options?: { force?: boolean },
 ): Promise<{ code: string; expiresAt: number }> {
   const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}/pair`, {
     method: "POST",
+    ...(options?.force
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: true }),
+        }
+      : {}),
   });
   return parseResponse(res);
 }

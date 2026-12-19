@@ -34,6 +34,14 @@ export const LIMITS = {
   AUTH_FAILURES_PER_15_MIN: 5,
   PAIR_LOOKUPS_PER_15_MIN: 5,
   PAIR_CREATES_PER_MIN: 10,
+  /** Note edits and reorders */
+  EDITS_PER_MIN: 60,
+  /** Outbound link preview fetches */
+  LINK_PREVIEWS_PER_MIN: 10,
+  /** Link preview fetch limits */
+  LINK_PREVIEW_TIMEOUT_MS: 3000,
+  LINK_PREVIEW_MAX_BYTES: 256 * 1024,
+  LINK_PREVIEW_MAX_REDIRECTS: 3,
 } as const;
 
 export interface BoxRow {
@@ -59,4 +67,8 @@ export interface ItemRow {
   status: "pending" | "ready";
   hide_content: number;
   created_at: number;
+  /** JSON LinkMeta once a link preview was attempted, otherwise null */
+  link_meta: string | null;
+  /** Display order within the box, ascending; new items get MAX + 1 */
+  position: number;
 }
