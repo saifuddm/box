@@ -147,7 +147,7 @@ function ImageContent({
           </Button>
         </div>
         <span className="text-xs text-muted-foreground truncate">
-          {filename} ({formatBytes(sizeBytes)})
+          {filename} (<span className="font-mono">{formatBytes(sizeBytes)}</span>)
         </span>
       </div>
     </div>

@@ -21,14 +21,14 @@ This is my the github link to the project: [box](https://github.com/saifuddm/box
 
 export default function WhyPage() {
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16 font-[family-name:var(--font-geist-mono)]">
+    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16">
       <div className="flex flex-row space-x-2 items-center">
         <Button variant="outline" size="icon" asChild>
           <Link to="/" aria-label="Home">
             <HomeIcon className="w-4 h-4" />
           </Link>
         </Button>
-        <h2 className="text-2xl">/why</h2>
+        <h2 className="text-2xl font-mono">/why</h2>
       </div>
       <div id="actions" className="flex gap-2 sticky top-6 justify-end">
         <BoxShareButton boxName="why" boxId="why" />

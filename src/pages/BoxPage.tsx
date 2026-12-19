@@ -383,7 +383,7 @@ export default function BoxPage() {
 
   if (loadState === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center font-[family-name:var(--font-geist-mono)]">
+      <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
       </div>
     );
@@ -391,7 +391,7 @@ export default function BoxPage() {
 
   if (loadState === "not-found" || loadState === "expired") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center font-[family-name:var(--font-geist-mono)]">
+      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
         <h1 className="text-3xl font-bold">
           {loadState === "expired" ? "Box Expired" : "Box Not Found"}
         </h1>
@@ -414,7 +414,7 @@ export default function BoxPage() {
 
   if (loadState === "error") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center font-[family-name:var(--font-geist-mono)]">
+      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
         <h1 className="text-2xl font-bold">Something went wrong</h1>
         <p className="text-muted-foreground">{loadError}</p>
         <Button onClick={triggerReload}>Retry</Button>
@@ -480,14 +480,14 @@ export default function BoxPage() {
   });
 
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16 font-[family-name:var(--font-geist-mono)]">
+    <div className="grid grid-rows-[2.5rem_1fr] grid-cols-[1fr_0.25fr] min-h-screen p-8 sm:p-20 gap-4 lg:gap-16">
       <div className="flex flex-row space-x-2 items-center min-w-0">
         <Button variant="outline" size="icon" asChild>
           <Link to="/" aria-label="Home">
             <HomeIcon className="w-4 h-4" />
           </Link>
         </Button>
-        <h2 className="text-2xl truncate">/{box.name}</h2>
+        <h2 className="text-2xl font-mono truncate">/{box.name}</h2>
       </div>
 
       <div id="actions" className="flex gap-2 sticky top-6 justify-end z-10">
@@ -654,7 +654,7 @@ export default function BoxPage() {
         <div className="flex flex-col gap-1.5 pt-2 border-t border-border">
           <div className="flex justify-between text-xs">
             <span>Storage</span>
-            <span className="text-foreground">
+            <span className="text-foreground font-mono">
               {formatBytes(box.bytesUsed)} / {formatBytes(box.maxBytes)}
             </span>
           </div>

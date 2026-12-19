@@ -51,7 +51,7 @@ The store lives in `sessionStorage`, so a reload keeps your boxes and a new tab 
 
 ## Regenerate assets
 
-The Lottie clips and sounds are generated, not drawn by hand. Both scripts need Python 3; the Lottie one also needs `pip install lottie`.
+The Lottie clips and sounds are generated, not drawn by hand. Both scripts live in the repository's [`scripts/`](../../scripts) folder, which the app's own `npm run lottie` and `npm run sounds` also use. They need Python 3; the Lottie one also needs `pip install lottie`.
 
 ```bash
 npm run lottie   # rebuilds src/lottie/*.json from the app's public/box.svg

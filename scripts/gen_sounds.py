@@ -1,6 +1,7 @@
 """Synthesize Box's UI sounds into one WAV sprite and print the sprite map (ms).
 
-Usage: npm run sounds. Copy the printed map into SPRITE in src/play/ui.tsx if timings change."""
+Usage: npm run sounds, which also compresses the WAV to src/assets/sounds/box-sounds.mp3 with ffmpeg.
+Copy the printed map into SPRITE in src/components/motion/SoundEngine.tsx if timings change."""
 import json, math, struct, sys, wave
 R = 44100
 def env(t, d, a=0.005):

@@ -1,10 +1,10 @@
 import { Link } from "react-router";
-import { MenuNav } from "@/components/MenuDrawer";
+import { HeaderLink, SiteHeader } from "@/components/SiteHeader";
 import { Button } from "@/components/ui/button";
 
 export default function HomePage() {
   return (
-    <div className="relative grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)] overflow-hidden">
+    <div className="relative grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 overflow-hidden">
       {/* Animated Background Elements */}
       <div className="fixed inset-0 pointer-events-none z-0">
         <div className="box-bg box-bg-1">
@@ -65,11 +65,15 @@ export default function HomePage() {
 
       {/* Header */}
       <div className="relative z-10 w-full">
-        <MenuNav />
+        <SiteHeader>
+          <HeaderLink to="/about">About</HeaderLink>
+          <HeaderLink to="/why">Why</HeaderLink>
+          <HeaderLink to="/demo">Demo</HeaderLink>
+        </SiteHeader>
       </div>
 
       {/* Main */}
-      <main className="relative z-10 flex flex-col gap-8 row-start-2 items-center font-[family-name:var(--font-geist-mono)] w-full">
+      <main className="relative z-10 flex flex-col gap-8 row-start-2 items-center w-full">
         <div className="flex flex-col gap-2 text-center sm:text-left">
           <h1 className="text-4xl font-bold">Welcome to Box</h1>
           <h2 className="text-lg text-muted-foreground">

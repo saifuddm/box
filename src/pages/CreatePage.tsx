@@ -112,7 +112,7 @@ export default function CreatePage() {
   };
 
   return (
-    <div className="grid grid-rows-[2.5rem_1fr_auto] md:grid-cols-[1fr_0.25fr] items-center justify-items-center md:justify-items-start min-h-screen p-8 pb-20 gap-12 sm:p-20 font-[family-name:var(--font-geist-mono)]">
+    <div className="grid grid-rows-[2.5rem_1fr_auto] md:grid-cols-[1fr_0.25fr] items-center justify-items-center md:justify-items-start min-h-screen p-8 pb-20 gap-12 sm:p-20">
       <div className="flex flex-row items-center gap-2 self-start justify-self-start">
         <Button variant="outline" size="icon" asChild>
           <Link to="/" aria-label="Home">
@@ -148,7 +148,7 @@ export default function CreatePage() {
             onChange={(e) => setBoxName(e.target.value)}
             placeholder="my-cool-box"
             maxLength={80}
-            className="border-b-2 border-primary bg-transparent outline-none mb-6 py-1 text-foreground placeholder:text-muted-foreground placeholder:opacity-50"
+            className="border-b-2 border-primary bg-transparent font-mono outline-none mb-6 py-1 text-foreground placeholder:text-muted-foreground placeholder:opacity-50"
             required
             disabled={isLoading}
           />
