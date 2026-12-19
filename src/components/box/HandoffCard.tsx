@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import { Rolling } from "@/components/motion/NumberChip";
@@ -25,6 +25,7 @@ export function HandoffCard({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const now = useNow(1000);
+  const reduce = useReducedMotion();
 
   const settle = useCallback((request: Promise<Code>) => {
     request
@@ -67,7 +68,7 @@ export function HandoffCard({
       </div>
       <div className="flex items-center gap-3.5">
         <motion.div
-          initial={{ clipPath: "inset(0 0 100% 0)" }}
+          initial={reduce ? false : { clipPath: "inset(0 0 100% 0)" }}
           animate={{ clipPath: "inset(0 0 0% 0)" }}
           transition={{ delay: 0.1, duration: 0.5, ease: "easeOut" }}
           className="flex-none rounded-lg bg-white p-1.5 leading-[0] shadow-[0_0_0_1px_var(--line)]"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -89,7 +89,7 @@ function CopyButton({
 
 function NoteBody({ body }: { body: string }) {
   return (
-    <div className="prose prose-sm max-w-none text-[15px] leading-[22px] text-text [overflow-wrap:anywhere] dark:prose-invert prose-headings:text-text prose-p:my-1 prose-a:text-mauve prose-a:underline-offset-4 prose-table:block prose-table:overflow-x-auto [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-0 [&_.task-list-item]:pl-0 [&_.task-list-item>input]:mr-2">
+    <div className="prose prose-sm max-w-none min-w-0 text-[15px] leading-[22px] text-text [overflow-wrap:anywhere] dark:prose-invert prose-headings:text-text prose-p:my-1 prose-a:text-mauve prose-a:underline-offset-4 prose-table:block prose-table:overflow-x-auto prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:[overflow-wrap:normal] [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-0 [&_.task-list-item]:pl-0 [&_.task-list-item>input]:mr-2">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize]}
@@ -114,7 +114,7 @@ function LinkBody({ url }: { url: string }) {
         <Link2 className="size-5" />
       </span>
       <div className="grid min-w-0 gap-0.5">
-        <span className="font-semibold">{host}</span>
+        <span className="font-semibold [overflow-wrap:anywhere]">{host}</span>
         <a
           href={url}
           target="_blank"
@@ -137,19 +137,44 @@ function ImageBody({
   item: BoxItem;
   preview?: string;
 }) {
-  const [url, setUrl] = useState<string | null>(preview ?? null);
+  // A local preview never expires; a signed URL lasts 10 minutes, so `expiresAt` (ms) says when to fetch another.
+  const [signed, setSigned] = useState<{
+    url: string;
+    expiresAt: number;
+  } | null>(preview ? { url: preview, expiresAt: Infinity } : null);
   const [failed, setFailed] = useState(false);
+  const url = signed?.url ?? null;
   useEffect(() => {
     if (preview) return;
     let live = true;
     getItemSignedUrl(boxId, item.id).then(
-      (s) => live && setUrl(s.url),
+      (s) => live && setSigned(s),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
   }, [boxId, item.id, preview]);
+
+  const open = (e: MouseEvent) => {
+    if (!signed || signed.expiresAt - 30e3 > Date.now()) return;
+    // The link has expired. Open the tab now, while the click still counts, and point it at a fresh link.
+    e.preventDefault();
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    getItemSignedUrl(boxId, item.id).then(
+      (fresh) => {
+        setSigned(fresh);
+        if (tab) tab.location.href = fresh.url;
+      },
+      () => {
+        tab?.close();
+        toast.error(
+          `Couldn't open ${item.filename ?? "the image"}. Try again.`,
+        );
+      },
+    );
+  };
   return (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-3">
       {url && !failed ? (
@@ -158,6 +183,7 @@ function ImageBody({
           target="_blank"
           rel="noreferrer"
           aria-label={`Open ${item.filename ?? "image"}`}
+          onClick={open}
         >
           <img
             src={url}
@@ -218,7 +244,7 @@ export function ItemCard({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.2 } }}
       transition={spring}
-      className="relative grid gap-1.5 rounded-[14px] bg-surface px-3.5 pt-3 pb-2.5 shadow-[inset_0_0_0_1px_var(--line)]"
+      className="relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 rounded-[14px] bg-surface px-3.5 pt-3 pb-2.5 shadow-[inset_0_0_0_1px_var(--line)]"
     >
       {fresh && (
         <motion.span
@@ -264,8 +290,8 @@ export function ItemCard({
             label="Copy image"
             onCopy={async () => {
               try {
-                const url =
-                  preview ?? (await getItemSignedUrl(boxId, item.id)).url;
+                // A fresh signed URL, so the fallback never copies a local blob: link or an expired one.
+                const { url } = await getItemSignedUrl(boxId, item.id);
                 await copyImageToClipboard(url, {
                   onFallback: () =>
                     toast("Image link copied", {

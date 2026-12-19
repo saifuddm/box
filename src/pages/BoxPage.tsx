@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -91,14 +91,58 @@ export default function BoxPage() {
     setReloadTick((n) => n + 1);
   }, []);
 
+  // The countdown runs on this device's clock, which can be ahead of the server's. When it reaches zero, ask the
+  // server once, and keep asking with growing gaps while the box is still live, without reloading the page.
+  const stopExpiryCheck = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopExpiryCheck.current?.();
+      stopExpiryCheck.current = null;
+    },
+    [boxId],
+  );
+  const onExpire = useCallback(() => {
+    if (stopExpiryCheck.current) return;
+    let stopped = false;
+    let timer = 0;
+    let delay = 5000;
+    stopExpiryCheck.current = () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+    const check = async () => {
+      try {
+        await getBoxMeta(boxId);
+      } catch (err) {
+        if (stopped) return;
+        if (
+          err instanceof ApiError &&
+          (err.status === 410 || err.status === 404)
+        ) {
+          setLoadState(err.status === 410 ? "expired" : "not-found");
+          return;
+        }
+      }
+      if (stopped) return;
+      timer = window.setTimeout(check, delay);
+      delay = Math.min(delay * 2, 60_000);
+    };
+    void check();
+  }, [boxId]);
+
   const addItems = useCallback((added: BoxItem[]) => {
     setItems((prev) => [...prev, ...added]);
     setBox((prev) =>
       prev
         ? {
             ...prev,
+            // The Worker counts only uploads toward storage, not notes.
             bytesUsed:
-              prev.bytesUsed + added.reduce((s, i) => s + i.sizeBytes, 0),
+              prev.bytesUsed +
+              added.reduce(
+                (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
+                0,
+              ),
             itemCount: prev.itemCount + added.length,
           }
         : prev,
@@ -185,7 +229,7 @@ export default function BoxPage() {
         </p>
         <div className="flex gap-3 mt-2">
           <Button asChild>
-            <Link to="/">Create New Box</Link>
+            <Link to="/create">Create New Box</Link>
           </Button>
           <Button asChild variant="outline">
             <Link to="/">Home</Link>
@@ -234,7 +278,7 @@ export default function BoxPage() {
       addFiles={addFiles}
       requestCode={requestCode}
       deleteBox={removeBox}
-      onExpire={triggerReload}
+      onExpire={onExpire}
     />
   );
 }

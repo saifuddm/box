@@ -6,7 +6,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { toast } from "sonner";
 import {
@@ -22,7 +27,7 @@ import {
 } from "lucide-react";
 import { HeaderLink, SiteHeader } from "@/components/SiteHeader";
 import { BoxIcon } from "@/components/BoxIcon";
-import { Chip } from "@/components/motion/NumberChip";
+import { Chip, Rolling } from "@/components/motion/NumberChip";
 import { LazyMascot } from "@/components/motion/LazyMascot";
 import { HandoffCard } from "@/components/box/HandoffCard";
 import { ItemCard } from "@/components/box/ItemCard";
@@ -79,6 +84,7 @@ export function BoxView(props: BoxViewProps) {
   const { name, items, addText, addFiles, requestCode, deleteBox, onExpire } =
     props;
   const phone = useMedia("(max-width: 640px)");
+  const reduce = useReducedMotion();
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,18 +114,22 @@ export function BoxView(props: BoxViewProps) {
   const [initialIds] = useState(() => new Set(items.map((i) => i.id)));
   const newestFirst = useMemo(() => [...items].reverse(), [items]);
 
-  const run = useCallback(
-    async (add: () => Promise<boolean>) => {
-      if (busy) return false;
-      setBusy(true);
-      try {
-        return await add();
-      } finally {
-        setBusy(false);
-      }
-    },
-    [busy],
-  );
+  // One add at a time. Anything that arrives meanwhile, such as a paste or a drop, is turned away with a message instead of vanishing.
+  const busyRef = useRef(false);
+  const run = useCallback(async (add: () => Promise<boolean>) => {
+    if (busyRef.current) {
+      toast("Still adding the last item. Try again in a moment.");
+      return false;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      return await add();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
 
   const addFromClipboard = useCallback(
     async (files: File[], text: string) => {
@@ -144,7 +154,10 @@ export function BoxView(props: BoxViewProps) {
       setDraftError(HTML_ERROR);
       return;
     }
-    if (await run(() => addText(text))) setDraft("");
+    // Only clear what was sent: anything typed while it saved stays.
+    const sent = draft;
+    if (await run(() => addText(text)))
+      setDraft((current) => (current === sent ? "" : current));
   };
 
   const pasteButton = async () => {
@@ -173,7 +186,10 @@ export function BoxView(props: BoxViewProps) {
 
   const showHandoff = () => {
     setHandoffOpen(true);
-    handoff.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    handoff.current?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "center",
+    });
   };
 
   // N focuses the composer, paste anywhere adds, and files dropped anywhere upload.
@@ -309,18 +325,11 @@ export function BoxView(props: BoxViewProps) {
                     format={{ minimumIntegerDigits: hours > 0 ? 2 : 1 }}
                   />
                   {lastHour && (
-                    <NumberFlow
+                    <Rolling
+                      fast
                       value={secs}
                       suffix="s"
                       format={{ minimumIntegerDigits: 2 }}
-                      transformTiming={{
-                        duration: 450,
-                        easing: "cubic-bezier(.2,.8,.2,1)",
-                      }}
-                      spinTiming={{
-                        duration: 450,
-                        easing: "cubic-bezier(.2,.8,.2,1)",
-                      }}
                     />
                   )}
                   <span>left</span>
@@ -501,7 +510,7 @@ export function BoxView(props: BoxViewProps) {
               <EmptyState files={Boolean(addFiles)} />
             ) : (
               <ul
-                className="m-0 grid list-none gap-2.5 p-0"
+                className="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2.5 p-0"
                 aria-label={`Items in ${name}`}
               >
                 <AnimatePresence initial={false}>
@@ -521,12 +530,12 @@ export function BoxView(props: BoxViewProps) {
           </div>
         </div>
         {!phone && handoffCard ? (
-          <div ref={handoff} className="max-[820px]:order-first">
+          <div ref={handoff} className="max-[821px]:order-first">
             {handoffCard}
           </div>
         ) : (
           props.aside && (
-            <div className="max-[820px]:order-first">{props.aside}</div>
+            <div className="max-[821px]:order-first">{props.aside}</div>
           )
         )}
       </div>

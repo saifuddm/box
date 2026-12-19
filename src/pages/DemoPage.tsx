@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 import { BoxView } from "@/components/box/BoxView";
 import type { BoxItem } from "@/lib/api";
 
@@ -40,6 +41,8 @@ function demoItem(
   };
 }
 
+const MAX_ITEMS = 25;
+
 /** The box page with sample notes in local state, so people can try it without making a box. */
 export default function DemoPage() {
   const [opened] = useState(() => Date.now());
@@ -50,10 +53,17 @@ export default function DemoPage() {
     ).reverse(),
   );
 
-  const addText = useCallback(async (text: string) => {
-    setItems((prev) => [...prev, demoItem(text, Date.now())]);
-    return true;
-  }, []);
+  const addText = useCallback(
+    async (text: string) => {
+      if (items.length >= MAX_ITEMS) {
+        toast.error(`A box holds up to ${MAX_ITEMS} items.`);
+        return false;
+      }
+      setItems((prev) => [...prev, demoItem(text, Date.now())]);
+      return true;
+    },
+    [items.length],
+  );
 
   return (
     <BoxView
@@ -63,7 +73,7 @@ export default function DemoPage() {
       expiresAt={opened + 24 * 3600e3 - 30e3}
       bytesUsed={items.reduce((s, i) => s + i.sizeBytes, 0)}
       maxBytes={50 * 1024 * 1024}
-      maxItems={25}
+      maxItems={MAX_ITEMS}
       items={items}
       shareUrl={`${window.location.origin}/demo`}
       addText={addText}
