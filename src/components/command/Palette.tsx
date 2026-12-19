@@ -34,6 +34,12 @@ export default function Palette({
     onOpenChange(false);
     window.setTimeout(fn, 60);
   };
+  // A page command runs only if the page that listed it is still the one showing, using its latest action.
+  const runPage = (owner: string, id: string) =>
+    run(() => {
+      const live = page.current;
+      if (live?.owner === owner) live.commands.find((c) => c.id === id)?.run();
+    });
   // Read while open; the page updates it as it renders.
   const current = open ? page.current : null;
 
@@ -54,7 +60,7 @@ export default function Palette({
                 key={c.id}
                 value={c.label}
                 className={cn(c.danger && "danger")}
-                onSelect={run(c.run)}
+                onSelect={runPage(current.owner, c.id)}
               >
                 {c.icon} {c.label}
                 {c.hint && <span className="kbd">{c.hint}</span>}

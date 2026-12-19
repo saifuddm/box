@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  type ReactNode,
+} from "react";
 
 export interface PageCommand {
   id: string;
@@ -11,14 +17,16 @@ export interface PageCommand {
 }
 
 export interface PageCommands {
+  /** Which mounted page registered them, so a command chosen on one page never runs on another. */
+  owner: string;
   heading: string;
   commands: PageCommand[];
 }
 
 export interface CommandsValue {
   openMenu: () => void;
-  /** The current page's own commands, shown first in the menu. */
-  setPageCommands: (commands: PageCommands | null) => void;
+  /** The current page's own commands, shown first in the menu. `null` removes `owner`'s. */
+  setPageCommands: (owner: string, commands: PageCommands | null) => void;
 }
 
 export const CommandsContext = createContext<CommandsValue>({
@@ -31,9 +39,10 @@ export const useCommands = () => useContext(CommandsContext);
 /** Puts a page's commands at the top of the ⌘K menu while the page is shown. */
 export function usePageCommands(heading: string, commands: PageCommand[]) {
   const { setPageCommands } = useCommands();
+  const owner = useId();
   // Stored without a render, so refreshing the list on every page render costs nothing.
-  useEffect(() => setPageCommands({ heading, commands }));
-  useEffect(() => () => setPageCommands(null), [setPageCommands]);
+  useEffect(() => setPageCommands(owner, { owner, heading, commands }));
+  useEffect(() => () => setPageCommands(owner, null), [owner, setPageCommands]);
 }
 
 /** A shortcut label: "⌘K" on Apple devices and "Ctrl K" elsewhere. */

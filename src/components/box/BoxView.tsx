@@ -112,11 +112,28 @@ export function BoxView(props: BoxViewProps) {
   const { sfx, buzz } = useSfx();
   const { resolvedTheme } = useTheme();
   const { openMenu } = useCommands();
-  // How many items the box had when an add started, to spot its first item.
+  // While this view is mounted, items only increase through adds made here (a reload remounts it), so each
+  // increase gets a pop, and going from none to some gets the first-item celebration. This follows what was
+  // actually added, even when part of a batch failed.
   const itemCount = useRef(items.length);
   useEffect(() => {
+    const before = itemCount.current;
     itemCount.current = items.length;
-  }, [items.length]);
+    if (items.length <= before) return;
+    sfx("pop");
+    buzz(12);
+    if (before > 0) return;
+    // The demo has no box ID, so it celebrates once per device as "demo".
+    void celebrateFirstItem(
+      props.boxId ?? "demo",
+      title.current,
+      resolvedTheme,
+    ).then((first) => {
+      if (!first) return;
+      sfx("chime");
+      toast("Your box has its first item");
+    });
+  }, [items.length, sfx, buzz, props.boxId, resolvedTheme]);
 
   const now = useNow(1000);
   const left = Math.max(0, props.expiresAt - now);
@@ -136,41 +153,20 @@ export function BoxView(props: BoxViewProps) {
 
   // One add at a time. Anything that arrives meanwhile, such as a paste or a drop, is turned away with a message instead of vanishing.
   const busyRef = useRef(false);
-  const run = useCallback(
-    async (add: () => Promise<boolean>) => {
-      if (busyRef.current) {
-        toast("Still adding the last item. Try again in a moment.");
-        return false;
-      }
-      busyRef.current = true;
-      setBusy(true);
-      const before = itemCount.current;
-      try {
-        const ok = await add();
-        if (ok) {
-          sfx("pop");
-          buzz(12);
-          // The demo has no box ID, so it celebrates once per device as "demo".
-          if (
-            before === 0 &&
-            celebrateFirstItem(
-              props.boxId ?? "demo",
-              title.current,
-              resolvedTheme,
-            )
-          ) {
-            sfx("chime");
-            toast("Your box has its first item");
-          }
-        }
-        return ok;
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [sfx, buzz, props.boxId, resolvedTheme],
-  );
+  const run = useCallback(async (add: () => Promise<boolean>) => {
+    if (busyRef.current) {
+      toast("Still adding the last item. Try again in a moment.");
+      return false;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      return await add();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
 
   const addFromClipboard = useCallback(
     async (files: File[], text: string) => {
@@ -373,7 +369,11 @@ export function BoxView(props: BoxViewProps) {
     {
       label: "All commands",
       icon: <CommandIcon className="size-4" />,
-      run: openMenu,
+      run: () => {
+        // Focus the menu button first, so closing the command menu returns there instead of to a removed menu item.
+        moreButton.current?.focus();
+        openMenu();
+      },
     },
     ...(deleteBox
       ? [

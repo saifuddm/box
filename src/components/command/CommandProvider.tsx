@@ -9,6 +9,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
+import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { CommandsContext, type PageCommands } from "./useCommands";
 import type PaletteModule from "./Palette";
@@ -36,7 +37,9 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   // The menu has no trigger element, so it remembers what had focus and puts focus back when it closes.
   const returnFocus = useRef<HTMLElement | null>(null);
 
+  const openRef = useRef(false);
   const setMenuOpen = useCallback((next: boolean) => {
+    openRef.current = next;
     if (next) {
       returnFocus.current = document.activeElement as HTMLElement | null;
       setLoaded(true);
@@ -47,15 +50,25 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     }
     setOpen(next);
   }, []);
-  const openRef = useRef(open);
-  useEffect(() => {
-    openRef.current = open;
-  }, [open]);
-
   const openMenu = useCallback(() => setMenuOpen(true), [setMenuOpen]);
-  const setPageCommands = useCallback((next: PageCommands | null) => {
-    page.current = next;
-  }, []);
+  const setPageCommands = useCallback(
+    (owner: string, next: PageCommands | null) => {
+      const before = page.current?.owner ?? null;
+      // A page unmounting after the next one registered must not remove the new page's commands.
+      if (!next && before !== owner) return;
+      page.current = next;
+      // The menu's commands belong to the page it opened on. When that page goes, so does the menu.
+      if ((next?.owner ?? null) !== before && openRef.current)
+        setMenuOpen(false);
+    },
+    [setMenuOpen],
+  );
+
+  // Back, Forward, or any other navigation closes the menu too.
+  const { key: locationKey } = useLocation();
+  useEffect(() => {
+    if (openRef.current) setMenuOpen(false);
+  }, [locationKey, setMenuOpen]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

@@ -435,6 +435,11 @@ body {
     padding: 16px 18px;
     border-bottom: 1px solid var(--line);
   }
+  [cmdk-input]:focus-visible {
+    /* Rounded like the dialog's top corners, so the ring follows them instead of being cut off. */
+    border-radius: 16px 16px 0 0;
+    box-shadow: inset 0 0 0 2px var(--mauve);
+  }
   [cmdk-input]::placeholder {
     color: var(--sub);
   }

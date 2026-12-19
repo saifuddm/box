@@ -12,21 +12,35 @@ function celebrated(): string[] {
   }
 }
 
-/** Confetti from `from` for a box's first item, once per box on this device. Returns whether this was the first time.
+/** A one-way tag for a box. A box ID is its access link, so the raw ID never goes into storage. */
+async function tag(boxKey: string): Promise<string> {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`box-celebrated:${boxKey}`),
+  );
+  return Array.from(new Uint8Array(hash).slice(0, 12), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/** Confetti from `from` for a box's first item, once per box on this device. Resolves to whether this was the first time.
  *  Reduced motion skips the confetti but still counts as celebrated. */
-export function celebrateFirstItem(
+export async function celebrateFirstItem(
   boxKey: string,
   from: Element | null,
   theme: "light" | "dark",
-): boolean {
+): Promise<boolean> {
+  let id: string;
+  try {
+    id = await tag(boxKey);
+  } catch {
+    return false; // No Web Crypto: skip the celebration rather than store the ID.
+  }
   const seen = celebrated();
-  if (seen.includes(boxKey)) return false;
+  if (seen.includes(id)) return false;
   try {
     // Boxes last a day, so the last 50 are plenty to remember.
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify([...seen, boxKey].slice(-50)),
-    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...seen, id].slice(-50)));
   } catch {
     // Without storage it may celebrate again on another visit, which is harmless.
   }
