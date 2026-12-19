@@ -108,9 +108,7 @@ describe("R2 presigned URL signing and XSS defenses", () => {
     );
     expect(parsed.pathname).toBe("/box-objects/box123/item456/photo.png");
     expect(parsed.searchParams.get("X-Amz-Expires")).toBe("300");
-    expect(parsed.searchParams.get("X-Amz-Signature")).toMatch(
-      /^[0-9a-f]{64}$/,
-    );
+    expect(parsed.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
     expect(elapsedMs).toBeLessThan(100);
   });
 
@@ -125,9 +123,9 @@ describe("R2 presigned URL signing and XSS defenses", () => {
       nowSeconds: 1_765_000_000,
     });
     const htmlParsed = new URL(htmlUrl.url);
-    expect(htmlParsed.searchParams.get("response-content-disposition")).toMatch(
-      /^attachment;/,
-    );
+    expect(
+      htmlParsed.searchParams.get("response-content-disposition"),
+    ).toMatch(/^attachment;/);
     expect(htmlParsed.searchParams.get("response-content-type")).toBe(
       "application/octet-stream",
     );
@@ -154,14 +152,22 @@ describe("R2 presigned URL signing and XSS defenses", () => {
 describe("readScan", () => {
   const origin = "https://box.example";
 
-  it("opens box links on this site only", () => {
-    expect(readScan("https://box.example/ti4C-DmZTANZ5k", origin)).toEqual({
-      path: "/ti4C-DmZTANZ5k",
+  it("opens box pages on this site only", () => {
+    const id = "ti4C-DmZTANZ5k-tuTVZ6w";
+    expect(readScan(`https://box.example/${id}`, origin)).toEqual({
+      path: `/${id}`,
     });
-    expect(readScan("https://evil.example/ti4C-DmZTANZ5k", origin)).toBeNull();
-    expect(readScan("https://box.example.evil.example/x", origin)).toBeNull();
+    expect(readScan("https://box.example/demo", origin)).toEqual({
+      path: "/demo",
+    });
+    expect(readScan(`https://evil.example/${id}`, origin)).toBeNull();
+    expect(
+      readScan(`https://box.example.evil.example/${id}`, origin),
+    ).toBeNull();
     expect(readScan("javascript:alert(1)", origin)).toBeNull();
-    expect(readScan("https://box.example/", origin)).toBeNull();
+    // Other pages on the site aren't boxes.
+    for (const page of ["/", "/about", "/open", "/ti4C-DmZTANZ5k", `/${id}/x`])
+      expect(readScan(`https://box.example${page}`, origin)).toBeNull();
   });
 
   it("reads pairing codes with or without the dash", () => {

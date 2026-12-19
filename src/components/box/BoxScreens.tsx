@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, Loader2, Lock, Plus, Smartphone } from "lucide-react";
@@ -45,6 +45,14 @@ function NewBoxButton() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Someone who leaves while the box is being made shouldn't be pulled back into it.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   return (
     <>
       <button
@@ -56,8 +64,9 @@ function NewBoxButton() {
           setError(null);
           try {
             const created = await createBox({ name: generateBoxName() });
-            navigate(`/${created.id}`);
+            if (alive.current) navigate(`/${created.id}`);
           } catch (e) {
+            if (!alive.current) return;
             setError(
               e instanceof Error
                 ? e.message
@@ -166,18 +175,21 @@ export function LockedScreen({
   boxId,
   name,
   passSalt,
-  onUnlocked,
+  onReload,
 }: {
   boxId: string;
   name: string;
   passSalt: string;
-  onUnlocked: () => void;
+  /** Loads the box again: after unlocking, or when it turns out to be gone. */
+  onReload: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only a wrong password marks the field invalid and shakes; a lockout or a network error doesn't.
+  const [invalid, setInvalid] = useState(false);
   // Each wrong password flips between two identical shake variants, so motion replays it without useAnimate.
   const [shakes, setShakes] = useState(0);
   const reduce = useReducedMotion();
@@ -187,6 +199,7 @@ export function LockedScreen({
     if (!password || busy || ok) return;
     setBusy(true);
     setError(null);
+    setInvalid(false);
     try {
       // The password is stretched here, so only a derived key leaves the device.
       const authKey = await deriveAuthKey(password, passSalt);
@@ -194,17 +207,24 @@ export function LockedScreen({
       setOk(true);
       sfx("chime");
       buzz(15);
-      window.setTimeout(onUnlocked, reduce ? 0 : 1600);
+      window.setTimeout(onReload, reduce ? 0 : 1600);
     } catch (e) {
+      // The box expired or was deleted while this screen was open, so show that screen instead.
+      if (e instanceof ApiError && (e.status === 404 || e.status === 410))
+        return onReload();
+      const wrong = e instanceof ApiError && e.status === 401;
       setError(
-        e instanceof ApiError && e.status === 401
+        wrong
           ? "That password doesn't match. Check for typos and try again."
           : e instanceof Error
             ? e.message
             : "Couldn't check the password. Try again.",
       );
       buzz(40);
-      if (!reduce) setShakes((n) => n + 1);
+      if (wrong) {
+        setInvalid(true);
+        if (!reduce) setShakes((n) => n + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -252,12 +272,15 @@ export function LockedScreen({
             autoComplete="current-password"
             placeholder="Password"
             value={password}
+            // Read-only rather than disabled while checking, so focus stays in the field for the next try.
+            readOnly={busy}
             disabled={ok}
-            aria-invalid={Boolean(error)}
+            aria-invalid={invalid}
             aria-describedby={error ? "unlock-error" : undefined}
             onChange={(e) => {
               setPassword(e.target.value);
               setError(null);
+              setInvalid(false);
             }}
           />
         </label>
@@ -265,7 +288,7 @@ export function LockedScreen({
           <input
             type="checkbox"
             checked={remember}
-            disabled={ok}
+            disabled={busy || ok}
             onChange={(e) => setRemember(e.target.checked)}
           />
           Remember on this device for 24 hours

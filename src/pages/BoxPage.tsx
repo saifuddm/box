@@ -22,8 +22,13 @@ import {
   type BoxMeta,
 } from "@/lib/api";
 
+// Keyed by the box ID, so moving between boxes (such as Back from a new box) starts from a clean load.
 export default function BoxPage() {
-  const { id: boxId = "" } = useParams();
+  const { id = "" } = useParams();
+  return <BoxRoute key={id} boxId={id} />;
+}
+
+function BoxRoute({ boxId }: { boxId: string }) {
   const navigate = useNavigate();
 
   const [meta, setMeta] = useState<BoxMeta | null>(null);
@@ -231,7 +236,7 @@ export default function BoxPage() {
         boxId={meta.id}
         name={meta.name}
         passSalt={meta.passSalt}
-        onUnlocked={triggerReload}
+        onReload={triggerReload}
       />
     );
   }

@@ -19,34 +19,42 @@ export function pairingErrorMessage(err: unknown, code: string): string {
   return "Couldn't reach Box. Check your connection and try again.";
 }
 
-/** Resolves a pairing code for CodeInput and opens its box once the cells have turned green. */
+/** Resolves a pairing code for CodeInput and opens its box once the cells have turned green.
+ *  `go` opens a path after the same pause, and `cancel` drops any lookup or redirect still pending. */
 export function useOpenCode() {
   const navigate = useNavigate();
   const reduce = useReducedMotion();
-  // After the page is gone, a late answer or a pending redirect must not navigate.
-  const alive = useRef(true);
+  // Bumped by `cancel` and on unmount, so a late answer or a pending redirect can tell it's stale.
+  const generation = useRef(0);
   const timer = useRef(0);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      window.clearTimeout(timer.current);
-    };
+  const cancel = useCallback(() => {
+    generation.current++;
+    window.clearTimeout(timer.current);
   }, []);
-  return useCallback(
+  useEffect(() => cancel, [cancel]);
+  const go = useCallback(
+    (path: string) => {
+      const g = generation.current;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(
+        () => g === generation.current && navigate(path),
+        reduce ? 0 : 650,
+      );
+    },
+    [navigate, reduce],
+  );
+  const openCode = useCallback(
     async (code: string): Promise<"ok" | string> => {
+      const g = generation.current;
       try {
         const { boxId } = await resolvePairingCode({ code });
-        if (!alive.current) return "ok";
-        timer.current = window.setTimeout(
-          () => navigate(`/${boxId}`),
-          reduce ? 0 : 650,
-        );
+        if (g === generation.current) go(`/${boxId}`);
         return "ok";
       } catch (err) {
         return pairingErrorMessage(err, code);
       }
     },
-    [navigate, reduce],
+    [go],
   );
+  return { openCode, go, cancel };
 }

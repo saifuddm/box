@@ -26,7 +26,11 @@ export function readScan(
   if (/^[A-Z0-9]{3}-?[A-Z0-9]{3}$/i.test(value)) return { code };
   try {
     const url = new URL(value);
-    if (url.origin === origin && url.pathname.length > 1)
+    // Only a box page opens: a 22-character box ID (128 random bits in base64url), or the demo.
+    if (
+      url.origin === origin &&
+      /^\/([A-Za-z0-9_-]{22}|demo)$/.test(url.pathname)
+    )
       return { path: url.pathname };
   } catch {
     // Not a URL.

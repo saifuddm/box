@@ -118,7 +118,7 @@ export default function HomePage() {
   const location = useLocation();
   const reduce = useReducedMotion();
   const { sfx, buzz } = useSfx();
-  const openCode = useOpenCode();
+  const { openCode } = useOpenCode();
   const narrow = useMedia("(max-width: 900px)");
   const phone = useMedia("(max-width: 640px)");
 

@@ -6,33 +6,38 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { CodeInput } from "@/components/motion/CodeInput";
 import { QrScanner } from "@/components/QrScanner";
 import { canScanQr, readScan } from "@/lib/qr-scan";
-import { resolvePairingCode } from "@/lib/api";
-import {
-  formatCode,
-  pairingErrorMessage,
-  useOpenCode,
-} from "@/lib/use-open-code";
+import { formatCode, useOpenCode } from "@/lib/use-open-code";
 
 export default function OpenCodePage() {
   const navigate = useNavigate();
-  const openCode = useOpenCode();
+  const { openCode, go, cancel } = useOpenCode();
   const reduce = useReducedMotion();
   const canScan = canScanQr();
   const [params] = useSearchParams();
   const scanning = canScan && params.has("scan");
   const [found, setFound] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  // The camera reads the same code many times a second, so a code that failed once isn't tried again.
+  // Each switch between typing and scanning starts a new session, so a lookup from the last one can't act.
+  const session = useRef(0);
+  // The camera reads the same code many times a second, so a value that failed once this session isn't tried again.
   const rejected = useRef(new Set<string>());
+  const wantScan = useRef(scanning);
 
   const setScanning = (on: boolean) => {
+    cancel();
+    wantScan.current = on;
+    session.current++;
+    rejected.current.clear();
     setFound(null);
     setScanError(null);
     navigate({ search: on ? "?scan" : "" }, { replace: true });
   };
 
   const onScan = async (text: string) => {
+    // A scanner still fading out after "Type a code instead" stops at once instead of looking anything up.
+    if (!wantScan.current) return true;
     if (rejected.current.has(text)) return false;
+    const s = session.current;
     const target = readScan(text, window.location.origin);
     if (!target) {
       rejected.current.add(text);
@@ -42,20 +47,21 @@ export default function OpenCodePage() {
       return false;
     }
     if ("path" in target) {
+      setScanError(null);
       setFound("Found the box");
-      window.setTimeout(() => navigate(target.path), reduce ? 0 : 650);
+      go(target.path);
       return true;
     }
-    try {
-      const { boxId } = await resolvePairingCode({ code: target.code });
+    const result = await openCode(target.code);
+    if (s !== session.current) return true;
+    if (result === "ok") {
+      setScanError(null);
       setFound(`Found ${formatCode(target.code)}`);
-      window.setTimeout(() => navigate(`/${boxId}`), reduce ? 0 : 650);
       return true;
-    } catch (err) {
-      rejected.current.add(text);
-      setScanError(pairingErrorMessage(err, target.code));
-      return false;
     }
+    rejected.current.add(text);
+    setScanError(result);
+    return false;
   };
 
   const fade = {
@@ -84,7 +90,7 @@ export default function OpenCodePage() {
         </p>
         <AnimatePresence mode="wait" initial={false}>
           {!scanning ? (
-            <motion.div key="code" className="panel gap-4 p-5" {...fade}>
+            <motion.div key="code" className="panel gap-4 p-4 sm:p-5" {...fade}>
               <CodeInput onDone={openCode} autoFocus size="lg" />
               {canScan && (
                 <button
