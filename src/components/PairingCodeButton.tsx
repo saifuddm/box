@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { KeyRoundIcon, CopyIcon, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { formatCode } from "@/lib/use-open-code";
 import { Button } from "./ui/button";
 import {
   AlertDialog,
@@ -16,10 +17,6 @@ import { createPairingCode } from "@/lib/api";
 
 interface PairingCodeButtonProps {
   boxId: string;
-}
-
-function formatCode(code: string): string {
-  return code.length === 6 ? `${code.slice(0, 3)}-${code.slice(3)}` : code;
 }
 
 export function PairingCodeButton({ boxId }: PairingCodeButtonProps) {
