@@ -53,7 +53,7 @@ const STEPS = [
   ["Create a box", "One tap. No sign-up, no email, nothing to install."],
   [
     "Add anything",
-    "Type, paste, or upload notes, links, photos, and files up to 50 MB.",
+    "Type, paste, or drop notes, links, photos, and files up to 50 MB.",
   ],
   [
     "Open it anywhere",
