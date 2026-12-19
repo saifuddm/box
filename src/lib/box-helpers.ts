@@ -94,6 +94,9 @@ export function itemLabel(item: BoxItem): string {
       .map((l) =>
         l
           .replace(/^[\s>#]*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?/, "")
+          // Links and emphasis read as their text.
+          .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/[*_`~]+/g, "")
           .trim(),
       )
       .find(Boolean) ?? "";

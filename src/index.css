@@ -6,8 +6,10 @@
 
 :root {
   color-scheme: light;
-  --font-geist-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-geist-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-geist-sans:
+    "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-geist-mono:
+    "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Catppuccin Latte (Light Theme) */
   --base: #eff1f5;
@@ -364,18 +366,25 @@ body {
     outline: 2px solid var(--mauve);
     outline-offset: 2px;
   }
+  /* A task's toggle: the box beside its text, with a larger hit area than it shows. */
   .ck {
-    display: flex;
-    gap: 10px;
-    align-items: center;
+    position: relative;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: grid;
+    place-items: center;
     background: none;
     border: 0;
     border-radius: 6px;
-    padding: 3px 0;
-    font: inherit;
+    padding: 0;
     color: inherit;
-    text-align: left;
     cursor: pointer;
+  }
+  .ck::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
   .ck .bx {
     width: 18px;
@@ -383,7 +392,6 @@ body {
     border-radius: 5px;
     display: grid;
     place-items: center;
-    flex: none;
   }
   .ck .bx svg {
     width: 12px;
@@ -397,15 +405,15 @@ body {
   .dark .ck .bx svg {
     stroke: #24273a;
   }
-  .ck .tx {
+  .task-list-item .tx {
     position: relative;
     transition: color 200ms;
   }
-  .ck .tx i {
+  .task-list-item .tx > i {
     position: absolute;
     left: 0;
     right: 0;
-    top: 52%;
+    top: 50%;
     height: 1.5px;
     background: currentColor;
     transform-origin: left;

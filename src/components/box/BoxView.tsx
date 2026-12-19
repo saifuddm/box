@@ -70,7 +70,7 @@ const MB = 1024 * 1024;
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 const HTML_ERROR = "HTML isn't allowed in notes. Use Markdown instead.";
 
-// dnd-kit loads once the page is idle, outside the first screen's download. Until then the grips do nothing.
+// dnd-kit loads when someone first reaches for a grip, so it stays out of the box page's first download.
 type Sorting = typeof import("@/components/box/SortableList");
 let sorting: Sorting | null = null;
 let sortingLoad: Promise<Sorting> | null = null;
@@ -204,30 +204,77 @@ export function BoxView(props: BoxViewProps) {
   );
 
   const [sort, setSort] = useState(sorting);
+  const [sortLoading, setSortLoading] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
   // Swapping in the sortable list remounts the cards, so focus inside the list goes back to the same button.
   const refocus = useRef<{ id: string; label: string } | null>(null);
+  const pointerHeld = useRef(false);
+  const stopWaiting = useRef<(() => void) | null>(null);
+  const sortable = visible.length > 1;
   const wantSorting = useCallback(() => {
-    if (sorting) return;
+    if (sorting || !sortable || stopWaiting.current) return;
+    setSortLoading(true);
+    // The swap waits while a pointer is down or text in the list is selected, which a remount would end.
+    const swap = (m: Sorting) => {
+      const selection = document.getSelection();
+      if (
+        pointerHeld.current ||
+        (selection &&
+          !selection.isCollapsed &&
+          list.current?.contains(selection.anchorNode))
+      )
+        return false;
+      const el = document.activeElement;
+      const id = el?.closest("[data-item-id]")?.getAttribute("data-item-id");
+      const label = el?.getAttribute("aria-label");
+      refocus.current = id && label ? { id, label } : null;
+      setSort(m);
+      setSortLoading(false);
+      return true;
+    };
+    let live = true;
+    stopWaiting.current = () => {
+      live = false;
+    };
     loadSorting().then(
       (m) => {
-        const el = document.activeElement;
-        const id = el?.closest("[data-item-id]")?.getAttribute("data-item-id");
-        const label = el?.getAttribute("aria-label");
-        refocus.current = id && label ? { id, label } : null;
-        setSort(m);
+        if (!live || swap(m)) {
+          stopWaiting.current = null;
+          return;
+        }
+        const again = () => {
+          if (live && !swap(m)) return;
+          stopWaiting.current?.();
+        };
+        document.addEventListener("selectionchange", again);
+        window.addEventListener("pointerup", again);
+        stopWaiting.current = () => {
+          live = false;
+          stopWaiting.current = null;
+          document.removeEventListener("selectionchange", again);
+          window.removeEventListener("pointerup", again);
+        };
       },
-      () => {},
+      () => {
+        stopWaiting.current = null;
+        if (live) setSortLoading(false);
+      },
     );
-  }, []);
+  }, [sortable]);
   useEffect(() => {
-    if (sorting) return;
-    if (typeof window.requestIdleCallback === "function") {
-      const idle = window.requestIdleCallback(wantSorting, { timeout: 3000 });
-      return () => window.cancelIdleCallback(idle);
-    }
-    const timer = window.setTimeout(wantSorting, 1500);
-    return () => window.clearTimeout(timer);
-  }, [wantSorting]);
+    const down = () => (pointerHeld.current = true);
+    const up = () => (pointerHeld.current = false);
+    // Capture, so the swap's own pointerup listener sees the pointer as released.
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      stopWaiting.current?.();
+    };
+  }, []);
   useLayoutEffect(() => {
     const was = refocus.current;
     refocus.current = null;
@@ -311,6 +358,9 @@ export function BoxView(props: BoxViewProps) {
           show();
         },
       },
+      // The toast can't be swiped away, so Undo stays until the five seconds are up. onDismiss covers a toast
+      // removed by code.
+      dismissible: false,
       onAutoClose: commit,
       onDismiss: commit,
     });
@@ -806,6 +856,7 @@ export function BoxView(props: BoxViewProps) {
                 onMove={move}
               >
                 <ul
+                  ref={list}
                   className="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0"
                   aria-label={`Items in ${name}`}
                 >
@@ -822,6 +873,7 @@ export function BoxView(props: BoxViewProps) {
                           label={labels.get(item.id) ?? "item"}
                           sort={handle}
                           onGripIntent={wantSorting}
+                          sortLoading={sortLoading}
                           onDelete={() => removeItem(item)}
                           onToggle={(line) => toggle(item, line)}
                         />

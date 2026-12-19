@@ -26,6 +26,22 @@ import {
 } from "@/lib/api";
 import { inOrder } from "@/lib/box-helpers";
 
+/**
+ * The Worker's items with this page's versions of the ones it already has, in this page's order, and new ones at
+ * the newest end. Items the Worker no longer has are dropped.
+ */
+function mergeSnapshot(server: BoxItem[], local: BoxItem[]): BoxItem[] {
+  const mine = new Map(local.map((i) => [i.id, i]));
+  const merged = server.map((s) => {
+    const l = mine.get(s.id);
+    return l ? { ...l, linkMeta: l.linkMeta ?? s.linkMeta } : s;
+  });
+  return inOrder(
+    merged,
+    local.map((i) => i.id),
+  );
+}
+
 // Keyed by the box ID, so moving between boxes (such as Back from a new box) starts from a clean load.
 export default function BoxPage() {
   const { id = "" } = useParams();
@@ -44,6 +60,8 @@ function BoxRoute({ boxId }: { boxId: string }) {
   >("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  /** Counts changes made on this page, so a refetch can tell whether it's already out of date. */
+  const changes = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -145,23 +163,13 @@ function BoxRoute({ boxId }: { boxId: string }) {
     void check();
   }, [boxId]);
 
+  // A refetch made while an add was in flight can already hold the new item, so adds skip IDs the page has.
   const addItems = useCallback((added: BoxItem[]) => {
-    setItems((prev) => [...prev, ...added]);
-    setBox((prev) =>
-      prev
-        ? {
-            ...prev,
-            // The Worker counts only uploads toward storage, not notes.
-            bytesUsed:
-              prev.bytesUsed +
-              added.reduce(
-                (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
-                0,
-              ),
-            itemCount: prev.itemCount + added.length,
-          }
-        : prev,
-    );
+    changes.current++;
+    setItems((prev) => {
+      const have = new Set(prev.map((i) => i.id));
+      return [...prev, ...added.filter((i) => !have.has(i.id))];
+    });
   }, []);
 
   const addText = useCallback(
@@ -215,9 +223,17 @@ function BoxRoute({ boxId }: { boxId: string }) {
     [boxId, addItems],
   );
 
+  // One code request at a time, from the card, menu, and ⌘K alike, so the code the page shows last is the one the
+  // Worker made last.
+  const codeQueue = useRef<Promise<unknown>>(Promise.resolve());
   const requestCode = useCallback(
-    (force: boolean) =>
-      createPairingCode(boxId, force ? { force: true } : undefined),
+    (force: boolean) => {
+      const run = codeQueue.current.then(() =>
+        createPairingCode(boxId, force ? { force: true } : undefined),
+      );
+      codeQueue.current = run.catch(() => {});
+      return run;
+    },
     [boxId],
   );
 
@@ -229,19 +245,26 @@ function BoxRoute({ boxId }: { boxId: string }) {
     return run;
   }, []);
 
-  // After a failed change, show what the Worker has.
-  const resync = useCallback(async () => {
-    try {
+  // After a failed change, show what the Worker has. It waits for the changes already queued, and starts over if
+  // another change is made while it loads, so it never undoes one.
+  const resync = useCallback(() => {
+    const load = async () => {
+      const seen = changes.current;
       const detail = await getBox(boxId);
+      if (seen !== changes.current) {
+        void enqueue(load).catch(() => {});
+        return;
+      }
       setBox(detail);
       setItems(detail.items);
-    } catch {
-      // The next load or action shows the error.
-    }
-  }, [boxId]);
+    };
+    // When it fails too, the next load or action shows the error.
+    enqueue(load).catch(() => {});
+  }, [boxId, enqueue]);
 
   const editText = useCallback(
     (itemId: string, body: string) => {
+      changes.current++;
       setItems((prev) =>
         prev.map((i) => (i.id === itemId ? { ...i, body } : i)),
       );
@@ -250,7 +273,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
           toast.error(
             err instanceof Error ? err.message : "Couldn't save that change.",
           );
-          void resync();
+          resync();
         },
       );
     },
@@ -259,27 +282,27 @@ function BoxRoute({ boxId }: { boxId: string }) {
 
   const reorder = useCallback(
     (itemIds: string[]) => {
+      changes.current++;
       setItems((prev) => inOrder(prev, itemIds));
       enqueue(async () => {
         try {
           await reorderItems(boxId, itemIds);
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 409)) throw err;
-          // Another device added or deleted an item. Keep this order for the rest, with new items on top, and try once more.
+          // Another device added or deleted an item. Save this order for the items left, with new ones on top, and
+          // fold the Worker's list into the page without undoing changes made here since.
           const detail = await getBox(boxId);
-          const ordered = inOrder(detail.items, itemIds);
-          setBox(detail);
-          setItems(ordered);
+          setItems((prev) => mergeSnapshot(detail.items, prev));
           await reorderItems(
             boxId,
-            ordered.map((i) => i.id),
+            inOrder(detail.items, itemIds).map((i) => i.id),
           );
         }
       }).catch((err: unknown) => {
         toast.error(
           err instanceof Error ? err.message : "Couldn't save the new order.",
         );
-        void resync();
+        resync();
       });
     },
     [boxId, enqueue, resync],
@@ -293,17 +316,8 @@ function BoxRoute({ boxId }: { boxId: string }) {
         // Already gone, such as when another device deleted it.
         if (!(err instanceof ApiError && err.status === 404)) throw err;
       }
+      changes.current++;
       setItems((prev) => prev.filter((i) => i.id !== itemId));
-      // The Worker frees the item's storage, so the chips follow its count.
-      getBoxMeta(boxId).then(
-        (m) =>
-          setBox((prev) =>
-            prev
-              ? { ...prev, bytesUsed: m.bytesUsed, itemCount: m.itemCount }
-              : prev,
-          ),
-        () => {},
-      );
     },
     [boxId, enqueue],
   );
@@ -388,7 +402,11 @@ function BoxRoute({ boxId }: { boxId: string }) {
       name={box.name}
       passwordProtected={box.passwordProtected}
       expiresAt={box.expiresAt}
-      bytesUsed={box.bytesUsed}
+      // The Worker counts uploads toward storage, not notes, so this matches its total for the items shown.
+      bytesUsed={items.reduce(
+        (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
+        0,
+      )}
       maxBytes={box.maxBytes}
       maxItems={box.maxItems}
       items={items}

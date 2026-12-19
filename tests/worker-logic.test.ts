@@ -1141,6 +1141,9 @@ describe("item helpers", () => {
       "“Buy milk”",
     );
     expect(itemLabel(text("a", "2. [x] Call Sam"))).toBe("“Call Sam”");
+    expect(itemLabel(text("a", "- [ ] Read **[the guide](#a)**"))).toBe(
+      "“Read the guide”",
+    );
     expect(itemLabel(text("a", "https://www.example.com/a?b"))).toBe(
       "example.com",
     );

@@ -16,9 +16,10 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useReducedMotion } from "motion/react";
 import type { SortHandle } from "@/components/box/ItemCard";
 
-// dnd-kit ships in this chunk, which the box page loads once it's idle, so it stays off the first screen.
+// dnd-kit ships in this chunk, which the box page loads when someone first reaches for a grip.
 
 /** The list's drag and keyboard sorting. Each row renders through SortableRow. */
 export function SortableList({
@@ -86,6 +87,7 @@ export function SortableRow({
   id: string;
   children: (sort: SortHandle) => ReactNode;
 }) {
+  const reduce = useReducedMotion();
   const {
     attributes,
     listeners,
@@ -94,7 +96,11 @@ export function SortableRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useSortable({
+    id,
+    // With reduced motion, cards jump to their new places instead of sliding.
+    transition: reduce ? null : undefined,
+  });
   return children({
     setNodeRef,
     gripRef: setActivatorNodeRef,

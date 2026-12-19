@@ -1,13 +1,16 @@
 import {
   Children,
+  createContext,
   isValidElement,
+  useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type CSSProperties,
   type MouseEvent,
-  type ReactNode,
 } from "react";
 import {
   animate,
@@ -18,7 +21,10 @@ import {
   useReducedMotion,
   useTransform,
 } from "motion/react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, {
+  type Components,
+  type ExtraProps,
+} from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
 import { toast } from "sonner";
@@ -51,6 +57,21 @@ const signedLinks = new Map<string, { url: string; expiresAt: number }>();
 function liveLink(itemId: string) {
   const link = signedLinks.get(itemId);
   return link && link.expiresAt - 60e3 > Date.now() ? link : null;
+}
+/** Requests in flight, so a card that remounts while its link loads waits for the same request. */
+const signing = new Map<string, Promise<{ url: string; expiresAt: number }>>();
+function signedLink(boxId: string, itemId: string) {
+  let request = signing.get(itemId);
+  if (!request) {
+    request = getItemSignedUrl(boxId, itemId).then((s) => {
+      signedLinks.set(itemId, s);
+      return s;
+    });
+    signing.set(itemId, request);
+    const done = () => signing.delete(itemId);
+    request.then(done, done);
+  }
+  return request;
 }
 
 /** What sorting gives a row once dnd-kit has loaded (see SortableList). */
@@ -129,44 +150,78 @@ function CopyButton({
   );
 }
 
-/** A task line ("- [ ]" or "- [x]") as a toggle: the tick draws in and a line sweeps through the text. */
-function TaskItem({
-  on,
-  onToggle,
+/**
+ * Ticks or unticks the task on a line of the note, counting from 0. TaskListItem reads it from here, so the Markdown
+ * components never change between renders and a toggle keeps its focus when the note changes.
+ */
+const ToggleTask = createContext<((line: number) => void) | null>(null);
+
+type HastElement = NonNullable<ExtraProps["node"]>;
+
+/** Whether a task is ticked. A loose list puts the checkbox in the item's first paragraph; nested lists don't count. */
+function isTicked(li: HastElement): boolean {
+  const first = li.children.find((c) => c.type === "element");
+  const holders =
+    first?.type === "element" && first.tagName === "p" ? [li, first] : [li];
+  for (const holder of holders)
+    for (const c of holder.children)
+      if (c.type === "element" && c.tagName === "input")
+        return Boolean(c.properties.checked);
+  return false;
+}
+
+/**
+ * A task ("- [ ]" or "- [x]") as a toggle beside its text: the tick draws in and a line sweeps through the text. The
+ * text stays outside the button, so its links work and a nested list stays a list.
+ */
+function TaskListItem({
+  node,
+  className,
   children,
-}: {
-  on: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  // A nested list stays outside the button, under it.
+}: ComponentProps<"li"> & ExtraProps) {
+  const toggle = useContext(ToggleTask);
+  const labelId = useId();
+  const line = node?.position?.start.line;
+  if (!toggle || !node || !line || !className?.includes("task-list-item"))
+    return <li className={className}>{children}</li>;
+  const on = isTicked(node);
   const parts = Children.toArray(children);
   const nested = parts.filter(
     (c) => isValidElement(c) && (c.type === "ul" || c.type === "ol"),
   );
   return (
     <li className="task-list-item">
-      <button type="button" className="ck" aria-pressed={on} onClick={onToggle}>
-        <motion.span
-          className="bx"
-          initial={false}
-          animate={{
-            backgroundColor: on ? "var(--mauve)" : "rgba(0,0,0,0)",
-            scale: on ? [1, 1.15, 1] : 1,
-          }}
-          transition={{ duration: 0.25 }}
-          style={{ boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line2)" }}
+      <div className="flex items-start gap-2.5 py-[3px]">
+        <button
+          type="button"
+          className="ck"
+          aria-pressed={on}
+          aria-labelledby={labelId}
+          onClick={() => toggle(line - 1)}
         >
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <motion.path
-              d="M20 6 9 17l-5-5"
-              initial={false}
-              animate={{ pathLength: on ? 1 : 0 }}
-              transition={{ duration: 0.22, delay: on ? 0.05 : 0 }}
-            />
-          </svg>
-        </motion.span>
-        <span className={cn("tx", on && "text-sub")}>
+          <motion.span
+            className="bx"
+            initial={false}
+            animate={{
+              backgroundColor: on ? "var(--mauve)" : "rgba(0,0,0,0)",
+              scale: on ? [1, 1.15, 1] : 1,
+            }}
+            transition={{ duration: 0.25 }}
+            style={{
+              boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line2)",
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <motion.path
+                d="M20 6 9 17l-5-5"
+                initial={false}
+                animate={{ pathLength: on ? 1 : 0 }}
+                transition={{ duration: 0.22, delay: on ? 0.05 : 0 }}
+              />
+            </svg>
+          </motion.span>
+        </button>
+        <div id={labelId} className={cn("tx min-w-0", on && "text-sub")}>
           {parts.filter((c) => !nested.includes(c))}
           <motion.i
             aria-hidden
@@ -174,12 +229,15 @@ function TaskItem({
             animate={{ scaleX: on ? 1 : 0 }}
             transition={{ duration: 0.25, delay: on ? 0.08 : 0 }}
           />
-        </span>
-      </button>
+        </div>
+      </div>
       {nested}
     </li>
   );
 }
+
+// TaskListItem draws its own box in place of the checkbox.
+const taskComponents: Components = { input: () => null, li: TaskListItem };
 
 function NoteBody({
   body,
@@ -189,34 +247,18 @@ function NoteBody({
   /** Ticks or unticks the task on this line, counting from 0. Without it, tasks show as read-only checkboxes. */
   onToggle?: (line: number) => void;
 }) {
-  const components: Components | undefined = onToggle && {
-    // TaskItem draws its own box.
-    input: () => null,
-    li: ({ node, className, children }) => {
-      const line = node?.position?.start.line;
-      if (!line || !className?.includes("task-list-item"))
-        return <li className={className}>{children}</li>;
-      const box = node.children.find(
-        (c) => c.type === "element" && c.tagName === "input",
-      );
-      const on = box?.type === "element" && Boolean(box.properties.checked);
-      return (
-        <TaskItem on={on} onToggle={() => onToggle(line - 1)}>
-          {children}
-        </TaskItem>
-      );
-    },
-  };
   return (
     <div className="prose prose-sm max-w-none min-w-0 text-[15px] leading-[22px] text-text [overflow-wrap:anywhere] dark:prose-invert prose-headings:text-text prose-p:my-1 prose-a:text-mauve prose-a:underline-offset-4 prose-table:block prose-table:overflow-x-auto prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:[overflow-wrap:normal] [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-0 [&_.task-list-item]:my-0 [&_.task-list-item]:pl-0 [&_.task-list-item>input]:mr-2">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSanitize]}
-        components={components}
-        skipHtml
-      >
-        {body}
-      </ReactMarkdown>
+      <ToggleTask.Provider value={onToggle ?? null}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={[rehypeSanitize]}
+          components={onToggle ? taskComponents : undefined}
+          skipHtml
+        >
+          {body}
+        </ReactMarkdown>
+      </ToggleTask.Provider>
     </div>
   );
 }
@@ -309,11 +351,8 @@ function ImageBody({
   useEffect(() => {
     if (preview || liveLink(item.id)) return;
     let live = true;
-    getItemSignedUrl(boxId, item.id).then(
-      (s) => {
-        signedLinks.set(item.id, s);
-        if (live) setSigned(s);
-      },
+    signedLink(boxId, item.id).then(
+      (s) => live && setSigned(s),
       () => live && setFailed(true),
     );
     return () => {
@@ -399,6 +438,7 @@ export function ItemCard({
   label,
   sort,
   onGripIntent,
+  sortLoading,
   onDelete,
   onToggle,
 }: {
@@ -415,6 +455,8 @@ export function ItemCard({
   sort?: SortHandle;
   /** Someone is about to use the grip, so sorting should load now. */
   onGripIntent?: () => void;
+  /** Sorting is loading after onGripIntent. */
+  sortLoading?: boolean;
   onDelete: () => void;
   onToggle?: (line: number) => void;
 }) {
@@ -472,8 +514,11 @@ export function ItemCard({
             dragListener={false}
             dragConstraints={{ left: -220, right: 0 }}
             dragElastic={{ left: 0.2, right: 0.05 }}
+            // No coasting after release, so the card only settles where onDragEnd sends it.
+            dragMomentum={false}
             onDragEnd={(_, info) => {
               if (info.offset.x < -110 || info.velocity.x < -700) remove();
+              else if (reduce) x.set(0);
               else
                 void animate(x, 0, {
                   type: "spring",
@@ -497,11 +542,16 @@ export function ItemCard({
               type="button"
               className="grip"
               aria-label={`Reorder ${label}`}
+              aria-busy={sortLoading || undefined}
               onPointerEnter={onGripIntent}
               onFocus={onGripIntent}
               {...sort?.gripProps}
             >
-              <GripVertical className="size-4" />
+              {sortLoading ? (
+                <Loader2 className="size-4 motion-safe:animate-spin" />
+              ) : (
+                <GripVertical className="size-4" />
+              )}
             </button>
             {/* Touch and pen swipe the card; a mouse selects text instead, and deletes with the × button. */}
             <div
