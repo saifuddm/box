@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useReducedMotion } from "motion/react";
 import { ApiError, resolvePairingCode } from "@/lib/api";
@@ -23,11 +23,25 @@ export function pairingErrorMessage(err: unknown, code: string): string {
 export function useOpenCode() {
   const navigate = useNavigate();
   const reduce = useReducedMotion();
+  // After the page is gone, a late answer or a pending redirect must not navigate.
+  const alive = useRef(true);
+  const timer = useRef(0);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
   return useCallback(
     async (code: string): Promise<"ok" | string> => {
       try {
         const { boxId } = await resolvePairingCode({ code });
-        setTimeout(() => navigate(`/${boxId}`), reduce ? 0 : 650);
+        if (!alive.current) return "ok";
+        timer.current = window.setTimeout(
+          () => navigate(`/${boxId}`),
+          reduce ? 0 : 650,
+        );
         return "ok";
       } catch (err) {
         return pairingErrorMessage(err, code);

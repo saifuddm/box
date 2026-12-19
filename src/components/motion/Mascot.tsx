@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, useAnimate, useReducedMotion, useSpring } from "motion/react";
 import { LottieSvg } from "lottie-react";
 import { useTheme } from "@/components/ThemeProvider";
+import { BoxIcon } from "@/components/BoxIcon";
 import floatLight from "@/assets/lottie/float-light.json?url";
 import floatDark from "@/assets/lottie/float-dark.json?url";
 import dropLight from "@/assets/lottie/drop-light.json?url";
@@ -78,6 +79,8 @@ export default function Mascot({
   const y = useSpring(0, { stiffness: 140, damping: 16 });
   const url = CLIPS[MOOD[mood].clip][theme];
   // Keep showing the previous clip until the next one has loaded.
+  // A clip that can't load shows the still icon instead of an empty space.
+  const [failed, setFailed] = useState(false);
   const [clip, setClip] = useState<{
     url: string;
     mood: Mood;
@@ -88,7 +91,10 @@ export default function Mascot({
     let live = true;
     loadClip(url).then(
       (data) => live && setClip({ url, mood, data }),
-      () => clipCache.delete(url),
+      () => {
+        clipCache.delete(url);
+        if (live) setFailed(true);
+      },
     );
     return () => {
       live = false;
@@ -168,6 +174,11 @@ export default function Mascot({
           }
         : { "aria-hidden": true })}
     >
+      {!clip && failed && (
+        <div className="grid size-full place-items-center text-mauve">
+          <BoxIcon size={Math.round(size * 0.8)} />
+        </div>
+      )}
       {clip && playing && (
         <LottieSvg
           key={clip.url}

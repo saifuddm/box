@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
   AnimatePresence,
@@ -25,6 +25,7 @@ import { BoxIcon } from "@/components/BoxIcon";
 import { CodeInput } from "@/components/motion/CodeInput";
 import { useSfx } from "@/components/motion/useSfx";
 import type { Mood } from "@/components/motion/Mascot";
+import { LazyMascot } from "@/components/motion/LazyMascot";
 import { addTextItem, createBox } from "@/lib/api";
 import {
   deriveAuthKey,
@@ -39,8 +40,6 @@ import {
 import { useMedia } from "@/lib/use-media";
 import { useOpenCode } from "@/lib/use-open-code";
 
-const Mascot = lazy(() => import("@/components/motion/Mascot"));
-
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 const fade = {
   initial: { opacity: 0, y: 16 },
@@ -54,7 +53,7 @@ const STEPS = [
   ["Create a box", "One tap. No sign-up, no email, nothing to install."],
   [
     "Add anything",
-    "Type, paste, or drop notes, links, photos, and files up to 50 MB.",
+    "Type, paste, or upload notes, links, photos, and files up to 50 MB.",
   ],
   [
     "Open it anywhere",
@@ -133,11 +132,68 @@ export default function HomePage() {
   const [busy, setBusy] = useState<"quick" | "form" | null>(null);
   const [err, setErr] = useState("");
 
+  // Once a box is about to open, late responses and other actions are ignored.
+  const alive = useRef(true);
+  const leaving = useRef(false);
+  const resolving = useRef(false);
+  const timer = useRef(0);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  // The box exists but its generated password couldn't be saved as a note.
+  const [unsavedNote, setUnsavedNote] = useState<{
+    id: string;
+    name: string;
+    password: string;
+  } | null>(null);
+  const locked = busy !== null || unsavedNote !== null;
+
+  const open = (id: string, boxName: string, password: boolean) => {
+    leaving.current = true;
+    sfx("pop");
+    setMood("added");
+    timer.current = window.setTimeout(
+      () => {
+        navigate(`/${id}`);
+        toast(
+          password
+            ? `Created ${boxName}, locked with a password`
+            : `Created ${boxName}`,
+        );
+      },
+      reduce ? 0 : 700,
+    );
+  };
+
+  const saveNote = async (note: {
+    id: string;
+    name: string;
+    password: string;
+  }) => {
+    try {
+      await addTextItem(note.id, buildPasswordContent(note.password));
+    } catch {
+      if (!alive.current) return;
+      setBusy(null);
+      setUnsavedNote(note);
+      return;
+    }
+    if (!alive.current) return;
+    setUnsavedNote(null);
+    open(note.id, note.name, true);
+  };
+
   const create = async (
     boxName: string,
     password: string,
     mode: "quick" | "form",
   ) => {
+    if (locked || leaving.current || resolving.current) return;
     setErr("");
     const trimmed = boxName.trim();
     if (!trimmed)
@@ -147,6 +203,7 @@ export default function HomePage() {
         `Passwords need at least ${MIN_PASSWORD_LENGTH} characters.`,
       );
     setBusy(mode);
+    let created: { id: string; name: string };
     try {
       let passSalt: string | null = null;
       let authKey: string | null = null;
@@ -155,30 +212,31 @@ export default function HomePage() {
         passSalt = generateSaltHex();
         authKey = await deriveAuthKey(password, passSalt);
       }
-      const created = await createBox({ name: trimmed, passSalt, authKey });
-      // A generated password is saved as the first note, so the creator can't lose it.
-      if (password && password === generatedPw) {
-        await addTextItem(created.id, buildPasswordContent(password));
-      }
-      sfx("pop");
-      setMood("added");
-      setTimeout(
-        () => {
-          navigate(`/${created.id}`);
-          toast(
-            password
-              ? `Created ${created.name}, locked with a password`
-              : `Created ${created.name}`,
-          );
-        },
-        reduce ? 0 : 700,
-      );
+      created = await createBox({ name: trimmed, passSalt, authKey });
     } catch (e) {
+      if (!alive.current) return;
       setErr(
         e instanceof Error ? e.message : "Couldn't create the box. Try again.",
       );
       setBusy(null);
+      return;
     }
+    if (!alive.current) return;
+    // A generated password is saved as the first note, so the creator can't lose it.
+    if (password && password === generatedPw) {
+      await saveNote({ id: created.id, name: created.name, password });
+    } else {
+      open(created.id, created.name, Boolean(password));
+    }
+  };
+
+  const enterCode = async (code: string) => {
+    if (locked || leaving.current) return "Wait for your new box to open.";
+    resolving.current = true;
+    const result = await openCode(code);
+    resolving.current = false;
+    if (result === "ok") leaving.current = true;
+    return result;
   };
 
   const submit = (e: FormEvent) => {
@@ -191,15 +249,13 @@ export default function HomePage() {
     buzz(10);
   };
   const mascot = (size: number) => (
-    <Suspense fallback={<div style={{ width: size, height: size }} />}>
-      <Mascot
-        mood={mood}
-        size={size}
-        preload={["added"]}
-        onDone={() => setMood("idle")}
-        onPoke={poke}
-      />
-    </Suspense>
+    <LazyMascot
+      mood={mood}
+      size={size}
+      preload={["added"]}
+      onDone={() => setMood("idle")}
+      onPoke={poke}
+    />
   );
 
   return (
@@ -231,11 +287,11 @@ export default function HomePage() {
               type="button"
               className="btn pri lg max-[640px]:w-full"
               whileTap={{ scale: 0.96 }}
-              disabled={busy !== null}
+              disabled={locked}
               onClick={() => void create(generateBoxName(), "", "quick")}
             >
               {busy === "quick" ? (
-                <Loader2 className="size-[18px] animate-spin" />
+                <Loader2 className="size-[18px] motion-safe:animate-spin" />
               ) : (
                 <Plus className="size-[18px]" />
               )}
@@ -282,6 +338,7 @@ export default function HomePage() {
                         className="input font-mono text-sm"
                         value={name}
                         maxLength={80}
+                        disabled={locked}
                         onChange={(e) => {
                           setName(e.target.value);
                           setErr("");
@@ -291,8 +348,10 @@ export default function HomePage() {
                         type="button"
                         className="btn ic"
                         aria-label="Another random name"
+                        disabled={locked}
                         onClick={() => {
                           setName(generateBoxName());
+                          setErr("");
                           sfx("tick");
                         }}
                       >
@@ -312,6 +371,7 @@ export default function HomePage() {
                         className="input"
                         type={showPw ? "text" : "password"}
                         value={pw}
+                        disabled={locked}
                         autoComplete="new-password"
                         placeholder="Leave empty for link-only access"
                         onChange={(e) => {
@@ -331,8 +391,10 @@ export default function HomePage() {
                       <button
                         type="button"
                         className="btn"
+                        disabled={locked}
                         onClick={() => {
                           const p = generatePassword();
+                          setErr("");
                           setPw(p);
                           setGeneratedPw(p);
                           setShowPw(true);
@@ -362,13 +424,9 @@ export default function HomePage() {
                     )}
                   </AnimatePresence>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      className="btn pri"
-                      type="submit"
-                      disabled={busy !== null}
-                    >
+                    <button className="btn pri" type="submit" disabled={locked}>
                       {busy === "form" ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <Loader2 className="size-4 motion-safe:animate-spin" />
                       ) : pw ? (
                         <Lock className="size-4" />
                       ) : (
@@ -392,9 +450,55 @@ export default function HomePage() {
             </div>
           )}
 
+          {unsavedNote && (
+            <div
+              role="alert"
+              className="panel gap-2 p-4"
+              ref={(el) => el?.scrollIntoView({ block: "nearest" })}
+            >
+              <b className="text-[15px]">
+                {unsavedNote.name} is ready, but its password note didn't save.
+              </b>
+              <span className="muted">
+                Copy the password now. You'll need it to open the box.
+              </span>
+              <code className="font-mono text-sm select-all">
+                {unsavedNote.password}
+              </code>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn pri"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setBusy("form");
+                    void saveNote(unsavedNote);
+                  }}
+                >
+                  {busy === "form" && (
+                    <Loader2 className="size-4 motion-safe:animate-spin" />
+                  )}
+                  Save the note again
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    const note = unsavedNote;
+                    setUnsavedNote(null);
+                    open(note.id, note.name, true);
+                  }}
+                >
+                  Open the box without it
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-2">
             <div className="muted">Opening a box from another device?</div>
-            <CodeInput onDone={openCode} />
+            <CodeInput onDone={enterCode} />
           </div>
 
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-sub">
