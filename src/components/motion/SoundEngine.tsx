@@ -16,6 +16,7 @@ export default function SoundEngine({
   onReady,
 }: {
   onReady: (play: ((id: Sfx) => void) | null) => void;
+  onFail: () => void;
 }) {
   const [play, { sound }] = useSound(spriteUrl, {
     sprite: SPRITE,

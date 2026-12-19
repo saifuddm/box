@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { useSfx } from "./useSfx";
 
 const CELLS = [0, 1, 2, -1, 3, 4, 5]; // -1 is the dash between the halves
+const normalize = (value: string) =>
+  value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 const SIZES = {
   md: "h-12 w-[38px] text-xl",
   lg: "h-[58px] w-[46px] text-[26px]",
@@ -55,6 +57,15 @@ export function CodeInput({
     }
   };
 
+  const change = (v: string) => {
+    if (v === raw || state === "busy" || state === "ok") return; // only a new code is worth an attempt
+    if (v.length > raw.length) sfx("tick");
+    setRaw(v);
+    setState("");
+    setMsg("");
+    if (v.length === 6) void submit(v);
+  };
+
   const ring =
     state === "ok"
       ? "var(--green)"
@@ -66,7 +77,11 @@ export function CodeInput({
     <div className="grid gap-2">
       <div
         ref={scope}
-        className="relative flex w-fit items-center gap-1.5"
+        className={cn(
+          "relative flex w-fit items-center gap-1.5 rounded-xl outline-offset-4 outline-mauve",
+          // With every cell filled there is no next cell to ring, so outline the whole code instead.
+          focused && raw.length === 6 && "outline-2",
+        )}
         onClick={() => input.current?.focus()}
       >
         {CELLS.map((k) =>
@@ -110,17 +125,14 @@ export function CodeInput({
           className="absolute inset-0 w-full cursor-text opacity-0"
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onChange={(e) => {
-            const v = e.target.value
-              .toUpperCase()
-              .replace(/[^A-Z0-9]/g, "")
-              .slice(0, 6);
-            if (v.length > raw.length) sfx("tick");
-            setRaw(v);
-            setState("");
-            setMsg("");
-            if (v.length === 6) void submit(v);
+          onPaste={(e) => {
+            // A pasted code replaces what's there, even when every cell is already filled.
+            const pasted = normalize(e.clipboardData.getData("text"));
+            if (pasted.length < 6) return;
+            e.preventDefault();
+            change(pasted.slice(0, 6));
           }}
+          onChange={(e) => change(normalize(e.target.value).slice(0, 6))}
         />
       </div>
       <AnimatePresence mode="wait">

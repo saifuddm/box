@@ -352,6 +352,12 @@ body {
   animation: float-up-down-6 7.5s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .box-bg {
+    animation: none !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

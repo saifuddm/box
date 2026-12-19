@@ -2,15 +2,27 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { SfxContext, type Sfx } from "./useSfx";
+import type SoundEngineModule from "./SoundEngine";
+import { toast } from "sonner";
 
 // The sound engine and its sprite load only after someone turns sounds on.
-const SoundEngine = lazy(() => import("./SoundEngine"));
+// If its chunk can't load, the app stays silent instead of failing to render.
+const SoundEngine = lazy(() =>
+  import("./SoundEngine").catch(() => ({ default: SoundUnavailable })),
+);
+
+function SoundUnavailable({ onFail }: Parameters<typeof SoundEngineModule>[0]) {
+  useEffect(onFail, [onFail]);
+  return null;
+}
+
 const STORAGE_KEY = "box-sound";
 
 function readSoundOn(): boolean {
@@ -27,16 +39,24 @@ export function SfxProvider({ children }: { children: ReactNode }) {
   // Turning sounds on plays a chime once the sprite has loaded, so people hear what they enabled.
   const greet = useRef(false);
 
-  const toggleSound = useCallback(() => {
-    const next = !soundOn;
-    greet.current = next;
+  const saveSoundOn = useCallback((next: boolean) => {
     setSoundOn(next);
     try {
       localStorage.setItem(STORAGE_KEY, next ? "on" : "off");
     } catch {
       // ignore storage errors
     }
-  }, [soundOn]);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    greet.current = !soundOn;
+    saveSoundOn(!soundOn);
+  }, [soundOn, saveSoundOn]);
+
+  const onFail = useCallback(() => {
+    saveSoundOn(false);
+    toast("Sounds couldn't load, so they're off.");
+  }, [saveSoundOn]);
 
   const onReady = useCallback((play: ((id: Sfx) => void) | null) => {
     player.current = play;
@@ -61,7 +81,7 @@ export function SfxProvider({ children }: { children: ReactNode }) {
       {children}
       {soundOn && (
         <Suspense fallback={null}>
-          <SoundEngine onReady={onReady} />
+          <SoundEngine onReady={onReady} onFail={onFail} />
         </Suspense>
       )}
     </SfxContext.Provider>

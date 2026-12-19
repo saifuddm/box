@@ -105,7 +105,31 @@ export default function HomePage() {
         </div>
       </main>
 
-      <footer className="relative z-10 row-start-3 flex items-center gap-2">
+      <footer className="relative z-10 row-start-3 flex flex-wrap items-center justify-center gap-2">
+        {/* The header hides its page links on phones, so they live here there. */}
+        <nav
+          aria-label="Pages"
+          className="flex w-full justify-center gap-5 text-sm sm:hidden"
+        >
+          <Link
+            to="/about"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            About
+          </Link>
+          <Link
+            to="/why"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Why
+          </Link>
+          <Link
+            to="/demo"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Demo
+          </Link>
+        </nav>
         <p className="text-muted-foreground">Made with ❤️ by</p>
         <Button asChild variant="outline">
           <a
