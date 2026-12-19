@@ -1,6 +1,6 @@
 # Porting the redesign into Box
 
-Bring the playground into the real app in six pull requests, each shippable on its own: foundations, home, box page, new item features, the remaining screens, and polish. Most of the work is front end. Four features need new Worker endpoints and one migration: deleting a single item, editing a note (for checklists), forcing a new pairing code, and link previews. Reordering is optional and needs the migration.
+Bring the playground into the real app in six pull requests, each shippable on its own: foundations, home, box page, new item features, the remaining screens, and polish. Most of the work is front end. Five features need new Worker endpoints and one migration: deleting a single item, editing a note (for checklists), forcing a new pairing code, link previews, and reordering. Everything in the playground ships, including sounds and the demo page.
 
 The design itself is in [README.md](README.md). This plan maps each playground piece to the code that replaces it, lists the backend changes, and sets the checks each PR must pass. The playground stays in [`design/playground`](../../design/playground) as the reference until the last PR lands.
 
@@ -19,7 +19,7 @@ The playground runs on an in-memory store ([`src/play/store.tsx`](../../design/p
 | Delete one item | `DELETE /api/boxes/:id/items/:itemId` for ready items | **No.** Only pending uploads can be cancelled |
 | Tick a checklist line | `PATCH /api/boxes/:id/items/:itemId` to replace a note's body | **No** |
 | Link cards with title and image | The Worker fetches the page's Open Graph tags | **No** |
-| Reorder items | A `position` column and an order endpoint | **No** (optional) |
+| Reorder items | A `position` column and an order endpoint | **No** |
 | Delete the box | `deleteBox` | Yes |
 | "Phone opened it" and "item arrives from iPhone" | Realtime events from the server | **No.** Out of scope, see Later |
 | Mock QR scanner | `BarcodeDetector`, falling back to the code field | Browser API |
@@ -54,7 +54,7 @@ Replace `HomePage` and fold `CreatePage` into it.
 - [ ] **Code entry** calls `resolvePairingCode` and maps its errors to the playground's messages: invalid, expired, and rate limited.
 - [ ] Redirect `/create` to `/` with the options open, so old links keep working.
 - [ ] Remove the floating `.box-bg` shapes and their keyframes from `src/index.css`.
-- [ ] Decide what happens to `/demo`. Recommendation: send it to a read-only sample box, and remove `DemoPage` once the home page explains the product.
+- [ ] Keep `/demo`, and keep its link in the header menu. It moves onto the new box page in PR 3.
 
 ## PR 3: Box page layout
 
@@ -66,6 +66,7 @@ Rebuild `BoxPage` around the composer and the handoff card, using only existing 
 - [ ] Paste anywhere already works in `BoxPage`. Add drop anywhere, with the full-page target and the mascot holding its lid open.
 - [ ] **Handoff card:** a QR code of the box URL plus `createPairingCode`'s code and countdown. Always visible at 641 px and wider; on phones, a button that grows into the card with a Motion `layoutId`. Request the code when the card first shows, not on page load.
 - [ ] Item cards: when each item was added (the API already returns `createdAt`), copy, download for files and images, and new-item arrival springs with a fading ring. Show newest first by reversing on the client, so the API doesn't change.
+- [ ] **Keep the demo by reusing the box page.** Split the box page into a view that takes its items and actions as props, and a `BoxPage` that wires them to the API. `DemoPage` then renders the same view with its four sample items in local state, as it does today, so changes stay in the browser tab. Hide the handoff card and pairing code in the demo, since there is no real box to open elsewhere. If this split turns out to cost more than a day, remove `/demo` and its menu link instead.
 - [ ] Remove `PairingCodeButton` and the drawer components once nothing uses them.
 - [ ] The box page doesn't animate its logo: no mascot in the header, and a still icon in the empty state.
 
@@ -76,8 +77,8 @@ Each feature is a Worker route with a unit test in `tests/worker-logic.test.ts`,
 - [ ] **Delete one item.** `DELETE /api/boxes/:id/items/:itemId` deletes a ready item, frees `bytes_used`, and removes its R2 object. It needs box access, like the other item routes. UI: the × button and swipe left, with an undo toast for five seconds before the request is sent.
 - [ ] **Edit a note.** `PATCH /api/boxes/:id/items/:itemId` replaces a text item's body, with the same 64 KB limit and HTML check as creating one. UI: render `- [ ]` and `- [x]` lines as toggles (the playground's `NoteBody`), sent as a whole-body replace. The last write wins, which is acceptable for a 24-hour box.
 - [ ] **Force a new pairing code.** Accept `{ "force": true }` on `POST /api/boxes/:id/pair` to expire the current code and make a new one, within the existing `PAIR_CREATES_PER_MIN` limit.
-- [ ] **Link previews.** When a text item is a single URL, the Worker fetches the page with a 3-second timeout, a 256 KB cap, `https` only, and no private or loopback addresses. It reads `og:title`, `og:site_name`, and `og:image`. Migration `0002_link_meta.sql` adds a `link_meta` JSON column. The fetch runs in `waitUntil` so adding stays fast, and the card shows the bare URL until the preview arrives. **This needs a security review** because the Worker fetches user-supplied URLs.
-- [ ] **Reorder (optional).** The same migration adds a `position` column, and `PUT /api/boxes/:id/order` takes the item IDs in order. UI: the dnd-kit handle, which also works from the keyboard. If this is skipped, drop the handle from the design.
+- [ ] **Link previews.** When a text item is a single URL, the Worker fetches the page with a 3-second timeout, a 256 KB cap, `https` only, and no private or loopback addresses. It reads `og:title`, `og:site_name`, and `og:image`. Migration `0002_link_meta.sql` adds a `link_meta` JSON column. The fetch runs in `waitUntil` so adding stays fast, and the card shows the bare URL until the preview arrives. Only the preview's text and image URL are stored; the browser loads the image itself. **This needs a security review before it merges** because the Worker fetches user-supplied URLs.
+- [ ] **Reorder.** The same migration adds a `position` column, backfilled from `created_at`. New items get the top position, so the list stays newest first, and items are read `ORDER BY position`. `PUT /api/boxes/:id/order` takes the box's item IDs in their new order and rejects a list that doesn't match the box's items. UI: the dnd-kit handle, which also works from the keyboard.
 
 ## PR 5: Open, locked, expired, not found, About, Why
 
@@ -89,7 +90,7 @@ Each feature is a Worker route with a unit test in `tests/worker-logic.test.ts`,
 ## PR 6: Delight and polish
 
 - [ ] The ⌘K menu with Go to, this box's actions, and Preferences. Load cmdk lazily.
-- [ ] Sounds: an opt-in toggle saved in `localStorage`, with the compressed sprite.
+- [ ] Sounds: the four playground sounds ship, behind an opt-in toggle saved in `localStorage`, using the compressed sprite. They stay off until someone turns them on, so nobody gets an unexpected noise.
 - [ ] Confetti on a box's first item, once per box per device.
 - [ ] Phone vibrations on add, delete, and a successful code.
 - [ ] Update the README screenshots and demo GIF.
@@ -106,9 +107,9 @@ Each feature is a Worker route with a unit test in `tests/worker-logic.test.ts`,
 
 The playground's "Phone opened it" and "Item arrives from iPhone" buttons show what a live box would feel like. Making them real needs a server push, most naturally a Durable Object per box with WebSockets. `resolvePairingCode` would announce the new device, and adding an item would broadcast it. This is a separate project and not part of this port.
 
-## Open questions
+## Decisions
 
-- Keep `/demo`, or replace it with a sample box?
-- Ship reordering, or drop the handle?
-- Are link previews worth fetching user-supplied URLs from the Worker, or should link cards show only the domain?
-- Should sounds exist at all in the real app, or stay a playground idea?
+- **The demo page stays**, rebuilt on the new box page. If that turns out to be hard, remove it instead.
+- **Reordering ships**, with a `position` column and an order endpoint.
+- **Link previews ship**, fetched by the Worker, after a security review.
+- **Sounds ship**, off until someone turns them on.
