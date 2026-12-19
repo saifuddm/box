@@ -50,14 +50,14 @@ export default function OpenCodePage() {
   };
 
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] min-h-screen p-8 sm:p-20 gap-12 font-[family-name:var(--font-geist-mono)]">
+    <div className="grid grid-rows-[2.5rem_1fr] min-h-screen p-8 sm:p-20 gap-12">
       <div className="flex flex-row items-center gap-2">
         <Button variant="outline" size="icon" asChild>
           <Link to="/" aria-label="Home">
             <HomeIcon className="w-4 h-4" />
           </Link>
         </Button>
-        <h2 className="text-2xl">/open</h2>
+        <h2 className="text-2xl font-mono">/open</h2>
       </div>
 
       <div className="flex flex-col items-center justify-center max-w-md w-full mx-auto gap-6">
@@ -91,7 +91,7 @@ export default function OpenCodePage() {
             aria-label="6-character pairing code"
             disabled={loading}
             autoFocus
-            className="w-full text-center text-3xl tracking-widest uppercase py-3 px-4 rounded-lg border-2 border-primary bg-card text-foreground placeholder:text-muted-foreground/40 outline-none focus:ring-2 focus:ring-ring"
+            className="w-full text-center font-mono text-3xl tracking-widest uppercase py-3 px-4 rounded-lg border-2 border-primary bg-card text-foreground placeholder:text-muted-foreground/40 outline-none focus:ring-2 focus:ring-ring"
           />
 
           <Button

@@ -1,7 +1,7 @@
 """Generate Box mascot Lottie files from public/box.svg's own vector paths.
 
 Usage (needs `pip install lottie`): npm run lottie
-  = python3 scripts/gen_lottie.py ../../public/box.svg src/lottie
+  = python3 scripts/gen_lottie.py public/box.svg src/assets/lottie
 
 Shape morphing: tentacles wave by morphing their outlines between wave phases,
 the lid morphs into a check mark and back, and expired tentacles wilt.
