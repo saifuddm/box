@@ -249,11 +249,13 @@ export function BoxView(props: BoxViewProps) {
         };
         document.addEventListener("selectionchange", again);
         window.addEventListener("pointerup", again);
+        window.addEventListener("pointercancel", again);
         stopWaiting.current = () => {
           live = false;
           stopWaiting.current = null;
           document.removeEventListener("selectionchange", again);
           window.removeEventListener("pointerup", again);
+          window.removeEventListener("pointercancel", again);
         };
       },
       () => {
@@ -304,7 +306,8 @@ export function BoxView(props: BoxViewProps) {
     latestMove.current = move;
   });
   const firstDrag = (itemId: string, e: ReactPointerEvent) => {
-    if (sorting || !sortable) return;
+    // Only the primary button, like dnd-kit, and only until the sortable list is showing.
+    if (sort || !sortable || !e.isPrimary || e.button !== 0) return;
     wantSorting();
     const pointer = e.pointerId;
     const end = (ev: PointerEvent) => {
