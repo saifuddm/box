@@ -38,6 +38,7 @@ function demoItem(
     sizeBytes: new Blob([body]).size,
     hideContent: false,
     createdAt,
+    linkMeta: null,
   };
 }
 

@@ -149,7 +149,7 @@ Box runs on Cloudflare's free tier. R2 requires a payment method on file, but th
 
 ### Deploying from GitHub Actions
 
-The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull request and deploys every push to `main`. In a fork, create a `production` environment with a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable, and change the `github.repository` check on the deploy job to your repository.
+The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull request and deploys every push to `main`, applying D1 migrations first, so the API token needs **D1 Edit** as well as Workers permissions. In a fork, create a `production` environment with a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable, and change the `github.repository` check on the deploy job to your repository.
 
 ## Releases
 
