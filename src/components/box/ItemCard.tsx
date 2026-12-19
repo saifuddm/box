@@ -11,6 +11,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent,
 } from "react";
 import {
   animate,
@@ -181,6 +182,10 @@ function TaskListItem({
 }: ComponentProps<"li"> & ExtraProps) {
   const toggle = useContext(ToggleTask);
   const labelId = useId();
+  // With reduced motion, the tick and strike appear at once.
+  const reduce = useReducedMotion();
+  const timing = (duration: number, delay = 0) =>
+    reduce ? { duration: 0 } : { duration, delay };
   const line = node?.position?.start.line;
   if (!toggle || !node || !line || !className?.includes("task-list-item"))
     return <li className={className}>{children}</li>;
@@ -206,7 +211,7 @@ function TaskListItem({
               backgroundColor: on ? "var(--mauve)" : "rgba(0,0,0,0)",
               scale: on ? [1, 1.15, 1] : 1,
             }}
-            transition={{ duration: 0.25 }}
+            transition={timing(0.25)}
             style={{
               boxShadow: on ? "none" : "inset 0 0 0 1.5px var(--line2)",
             }}
@@ -216,7 +221,7 @@ function TaskListItem({
                 d="M20 6 9 17l-5-5"
                 initial={false}
                 animate={{ pathLength: on ? 1 : 0 }}
-                transition={{ duration: 0.22, delay: on ? 0.05 : 0 }}
+                transition={timing(0.22, on ? 0.05 : 0)}
               />
             </svg>
           </motion.span>
@@ -227,7 +232,7 @@ function TaskListItem({
             aria-hidden
             initial={false}
             animate={{ scaleX: on ? 1 : 0 }}
-            transition={{ duration: 0.25, delay: on ? 0.08 : 0 }}
+            transition={timing(0.25, on ? 0.08 : 0)}
           />
         </div>
       </div>
@@ -439,6 +444,7 @@ export function ItemCard({
   sort,
   onGripIntent,
   sortLoading,
+  onGripDown,
   onDelete,
   onToggle,
 }: {
@@ -457,6 +463,8 @@ export function ItemCard({
   onGripIntent?: () => void;
   /** Sorting is loading after onGripIntent. */
   sortLoading?: boolean;
+  /** A press on the grip before sorting has loaded. */
+  onGripDown?: (e: PointerEvent<HTMLButtonElement>) => void;
   onDelete: () => void;
   onToggle?: (line: number) => void;
 }) {
@@ -545,6 +553,7 @@ export function ItemCard({
               aria-busy={sortLoading || undefined}
               onPointerEnter={onGripIntent}
               onFocus={onGripIntent}
+              onPointerDown={sort ? undefined : onGripDown}
               {...sort?.gripProps}
             >
               {sortLoading ? (

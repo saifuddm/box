@@ -27,14 +27,18 @@ import {
 import { inOrder } from "@/lib/box-helpers";
 
 /**
- * The Worker's items with this page's versions of the ones it already has, in this page's order, and new ones at
- * the newest end. Items the Worker no longer has are dropped.
+ * The Worker's items in this page's order, with new ones at the newest end. Notes with a save still on its way keep
+ * this page's text; every other item takes the Worker's, which may be newer. Items the Worker no longer has are dropped.
  */
-function mergeSnapshot(server: BoxItem[], local: BoxItem[]): BoxItem[] {
+function mergeSnapshot(
+  server: BoxItem[],
+  local: BoxItem[],
+  saving: ReadonlyMap<string, number>,
+): BoxItem[] {
   const mine = new Map(local.map((i) => [i.id, i]));
   const merged = server.map((s) => {
     const l = mine.get(s.id);
-    return l ? { ...l, linkMeta: l.linkMeta ?? s.linkMeta } : s;
+    return l && saving.has(s.id) ? { ...s, body: l.body } : s;
   });
   return inOrder(
     merged,
@@ -62,6 +66,8 @@ function BoxRoute({ boxId }: { boxId: string }) {
   const [reloadTick, setReloadTick] = useState(0);
   /** Counts changes made on this page, so a refetch can tell whether it's already out of date. */
   const changes = useRef(0);
+  /** Saves of each note's text not yet answered, by item ID. */
+  const saving = useRef(new Map<string, number>());
 
   useEffect(() => {
     let active = true;
@@ -268,14 +274,20 @@ function BoxRoute({ boxId }: { boxId: string }) {
       setItems((prev) =>
         prev.map((i) => (i.id === itemId ? { ...i, body } : i)),
       );
-      enqueue(() => updateTextItem(boxId, itemId, body)).catch(
-        (err: unknown) => {
+      const pending = saving.current;
+      pending.set(itemId, (pending.get(itemId) ?? 0) + 1);
+      enqueue(() => updateTextItem(boxId, itemId, body))
+        .finally(() => {
+          const left = (pending.get(itemId) ?? 1) - 1;
+          if (left) pending.set(itemId, left);
+          else pending.delete(itemId);
+        })
+        .catch((err: unknown) => {
           toast.error(
             err instanceof Error ? err.message : "Couldn't save that change.",
           );
           resync();
-        },
-      );
+        });
     },
     [boxId, enqueue, resync],
   );
@@ -290,9 +302,10 @@ function BoxRoute({ boxId }: { boxId: string }) {
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 409)) throw err;
           // Another device added or deleted an item. Save this order for the items left, with new ones on top, and
-          // fold the Worker's list into the page without undoing changes made here since.
+          // fold the Worker's list into the page without undoing saves still on their way.
           const detail = await getBox(boxId);
-          setItems((prev) => mergeSnapshot(detail.items, prev));
+          const keep = new Map(saving.current);
+          setItems((prev) => mergeSnapshot(detail.items, prev, keep));
           await reorderItems(
             boxId,
             inOrder(detail.items, itemIds).map((i) => i.id),

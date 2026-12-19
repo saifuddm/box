@@ -417,6 +417,8 @@ body {
     height: 1.5px;
     background: currentColor;
     transform-origin: left;
+    /* Decoration only, so a click on a link in the text reaches the link. */
+    pointer-events: none;
   }
   .panel {
     background: var(--surface);

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -294,6 +295,32 @@ export function BoxView(props: BoxViewProps) {
     ids.splice(to, 0, ...ids.splice(from, 1));
     reorder(ids.reverse());
     sfx("tick");
+  };
+
+  // A drag that starts before dnd-kit has loaded still counts: when its pointer lifts, the card moves to the card
+  // under it. The press also starts loading, so the next drag is a real one.
+  const latestMove = useRef(move);
+  useEffect(() => {
+    latestMove.current = move;
+  });
+  const firstDrag = (itemId: string, e: ReactPointerEvent) => {
+    if (sorting || !sortable) return;
+    wantSorting();
+    const pointer = e.pointerId;
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      if (ev.type !== "pointerup") return;
+      const over = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest("[data-item-id]")
+        ?.getAttribute("data-item-id");
+      if (over && over !== itemId) latestMove.current(itemId, over);
+    };
+    // Capture, so this runs before the sortable list swaps in on the same release.
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
   };
 
   const toggle = (item: BoxItem, line: number) => {
@@ -874,6 +901,7 @@ export function BoxView(props: BoxViewProps) {
                           sort={handle}
                           onGripIntent={wantSorting}
                           sortLoading={sortLoading}
+                          onGripDown={(e) => firstDrag(item.id, e)}
                           onDelete={() => removeItem(item)}
                           onToggle={(line) => toggle(item, line)}
                         />
