@@ -455,14 +455,16 @@ app.delete("/api/boxes/:id", async (c) => {
 
   const keys = (keysResult.results ?? []).map((r) => r.r2_key);
 
+  // Subtract the box's counters as they are inside this transaction, not as read
+  // above, so an item delete or upload that lands in between isn't counted twice.
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM boxes WHERE id = ?1`).bind(box.id),
     c.env.DB.prepare(
       `UPDATE quota
-       SET active_bytes = MAX(0, active_bytes - ?1),
-           reserved_bytes = MAX(0, reserved_bytes - ?2)
+       SET active_bytes = MAX(0, active_bytes - COALESCE((SELECT bytes_used FROM boxes WHERE id = ?1), 0)),
+           reserved_bytes = MAX(0, reserved_bytes - COALESCE((SELECT bytes_reserved FROM boxes WHERE id = ?1), 0))
        WHERE id = 1`,
-    ).bind(box.bytes_used, box.bytes_reserved),
+    ).bind(box.id),
+    c.env.DB.prepare(`DELETE FROM boxes WHERE id = ?1`).bind(box.id),
   ]);
 
   if (keys.length > 0) {
@@ -601,12 +603,15 @@ app.patch("/api/boxes/:id/items/:itemId", async (c) => {
   }
 
   // Last write wins. A changed body drops its old preview and fetches a new one.
-  await c.env.DB.prepare(
+  const updated = await c.env.DB.prepare(
     `UPDATE items SET body = ?1, size_bytes = ?2, link_meta = NULL
-     WHERE id = ?3 AND box_id = ?4`,
+     WHERE id = ?3 AND box_id = ?4 AND status = 'ready' AND kind = 'text'`,
   )
     .bind(text, byteLength, item.id, box.id)
     .run();
+  if ((updated.meta?.changes ?? 0) === 0) {
+    return c.json({ error: "Item not found" }, 404); // deleted meanwhile
+  }
 
   await scheduleLinkPreview(c, ip, item.id, text, now);
 
@@ -711,31 +716,35 @@ app.put("/api/boxes/:id/order", async (c) => {
     );
   }
 
-  // Same set of items as GET /api/boxes/:id returns.
-  const current = await c.env.DB.prepare(
-    `SELECT id FROM items WHERE box_id = ?1 AND status = 'ready' AND hide_content = 0`,
-  )
-    .bind(box.id)
-    .all<{ id: string }>();
-  const currentIds = new Set((current.results ?? []).map((r) => r.id));
+  // One statement checks that itemIds is exactly the set GET /api/boxes/:id
+  // returns and renumbers them, so an add or delete in between can't slip through.
+  const visible = `box_id = ?1 AND status = 'ready' AND hide_content = 0`;
+  let changed = 0;
+  if (itemIds.length === 0) {
+    const row = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM items WHERE ${visible}`,
+    )
+      .bind(box.id)
+      .first<{ cnt: number }>();
+    changed = row?.cnt === 0 ? 0 : -1;
+  } else {
+    const ids = itemIds.map((_, index) => `?${index + 3}`);
+    const res = await c.env.DB.prepare(
+      `UPDATE items
+       SET position = CASE id ${ids.map((p, index) => `WHEN ${p} THEN ${index + 1}`).join(" ")} END
+       WHERE ${visible}
+         AND (SELECT COUNT(*) FROM items WHERE ${visible}) = ?2
+         AND (SELECT COUNT(*) FROM items WHERE ${visible} AND id IN (${ids.join(", ")})) = ?2`,
+    )
+      .bind(box.id, itemIds.length, ...itemIds)
+      .run();
+    changed = res.meta?.changes ?? 0;
+  }
 
-  if (
-    currentIds.size !== itemIds.length ||
-    !itemIds.every((id) => currentIds.has(id))
-  ) {
+  if (changed !== itemIds.length) {
     return c.json(
       { error: "The box's items have changed. Reload and try again." },
       409,
-    );
-  }
-
-  if (itemIds.length > 0) {
-    await c.env.DB.batch(
-      itemIds.map((id, index) =>
-        c.env.DB.prepare(
-          `UPDATE items SET position = ?1 WHERE id = ?2 AND box_id = ?3`,
-        ).bind(index + 1, id, box.id),
-      ),
     );
   }
 
@@ -946,27 +955,44 @@ app.post("/api/boxes/:id/uploads/:itemId/commit", async (c) => {
   const actualSize = head.size;
   const reservedSize = item.size_bytes;
 
-  const commitRes = await c.env.DB.prepare(
-    `UPDATE items SET status = 'ready', size_bytes = ?1 WHERE id = ?2 AND status = 'pending'`,
-  )
-    .bind(actualSize, item.id)
-    .run();
+  // One transaction. The counters move only while the item is still pending, and
+  // the item turns ready last, so no other route ever sees a ready item whose
+  // bytes aren't counted yet. It takes the newest position as it becomes visible.
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE boxes
+       SET bytes_reserved = MAX(0, bytes_reserved - ?1),
+           bytes_used = bytes_used + ?2
+       WHERE id = ?3
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?4 AND status = 'pending')`,
+    ).bind(reservedSize, actualSize, box.id, item.id),
+    c.env.DB.prepare(
+      `UPDATE quota
+       SET reserved_bytes = MAX(0, reserved_bytes - ?1),
+           active_bytes = active_bytes + ?2
+       WHERE id = 1
+         AND EXISTS (SELECT 1 FROM items WHERE id = ?3 AND status = 'pending')`,
+    ).bind(reservedSize, actualSize, item.id),
+    c.env.DB.prepare(
+      `UPDATE items
+       SET status = 'ready',
+           size_bytes = ?1,
+           position = (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE box_id = ?3)
+       WHERE id = ?2 AND status = 'pending'`,
+    ).bind(actualSize, item.id, box.id),
+  ]);
 
-  if ((commitRes.meta?.changes ?? 0) > 0) {
-    await c.env.DB.batch([
-      c.env.DB.prepare(
-        `UPDATE boxes
-         SET bytes_reserved = MAX(0, bytes_reserved - ?1),
-             bytes_used = bytes_used + ?2
-         WHERE id = ?3`,
-      ).bind(reservedSize, actualSize, box.id),
-      c.env.DB.prepare(
-        `UPDATE quota
-         SET reserved_bytes = MAX(0, reserved_bytes - ?1),
-             active_bytes = active_bytes + ?2
-         WHERE id = 1`,
-      ).bind(reservedSize, actualSize),
-    ]);
+  if ((results[2]?.meta?.changes ?? 0) === 0) {
+    // Another request committed or removed it first.
+    const current = await c.env.DB.prepare(
+      `SELECT * FROM items WHERE id = ?1 AND box_id = ?2 AND status = 'ready'`,
+    )
+      .bind(item.id, box.id)
+      .first<ItemRow>();
+    if (!current) {
+      return c.json({ error: "Upload reservation not found" }, 404);
+    }
+    return c.json({ item: serializeItem(current) });
   }
 
   return c.json({
@@ -1091,8 +1117,9 @@ app.post("/api/boxes/:id/pair", async (c) => {
     .catch(() => null);
   const force = body?.force === true;
 
-  if (!force) {
-    const existing = await c.env.DB.prepare(
+  // A code with more than a minute left is reused unless force is set.
+  const findReusable = () =>
+    c.env.DB.prepare(
       `SELECT code, expires_at FROM pairing_codes
        WHERE box_id = ?1 AND expires_at > ?2
        ORDER BY expires_at DESC LIMIT 1`,
@@ -1100,6 +1127,8 @@ app.post("/api/boxes/:id/pair", async (c) => {
       .bind(box.id, now + 60)
       .first<{ code: string; expires_at: number }>();
 
+  if (!force) {
+    const existing = await findReusable();
     if (existing) {
       return c.json({
         code: existing.code,
@@ -1112,19 +1141,39 @@ app.post("/api/boxes/:id/pair", async (c) => {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = randomPairingCode(6);
     try {
-      // One transaction: the old codes stop working only once the new one exists.
-      await c.env.DB.batch([
-        c.env.DB.prepare(
-          `INSERT INTO pairing_codes (code, box_id, expires_at) VALUES (?1, ?2, ?3)`,
-        ).bind(code, box.id, expiresAt),
-        ...(force
-          ? [
-              c.env.DB.prepare(
-                `DELETE FROM pairing_codes WHERE box_id = ?1 AND code != ?2`,
-              ).bind(box.id, code),
-            ]
-          : []),
-      ]);
+      if (force) {
+        // One transaction: the old codes stop working only once the new one exists.
+        await c.env.DB.batch([
+          c.env.DB.prepare(
+            `INSERT INTO pairing_codes (code, box_id, expires_at) VALUES (?1, ?2, ?3)`,
+          ).bind(code, box.id, expiresAt),
+          c.env.DB.prepare(
+            `DELETE FROM pairing_codes WHERE box_id = ?1 AND code != ?2`,
+          ).bind(box.id, code),
+        ]);
+      } else {
+        // Insert only if no reusable code appeared since the lookup above, such
+        // as one a concurrent request made; otherwise return that one.
+        const inserted = await c.env.DB.prepare(
+          `INSERT INTO pairing_codes (code, box_id, expires_at)
+           SELECT ?1, ?2, ?3
+           WHERE NOT EXISTS (
+             SELECT 1 FROM pairing_codes WHERE box_id = ?2 AND expires_at > ?4
+           )`,
+        )
+          .bind(code, box.id, expiresAt, now + 60)
+          .run();
+        if ((inserted.meta?.changes ?? 0) === 0) {
+          const winner = await findReusable();
+          if (winner) {
+            return c.json({
+              code: winner.code,
+              expiresAt: winner.expires_at * 1000,
+            });
+          }
+          continue;
+        }
+      }
       return c.json({ code, expiresAt: expiresAt * 1000 }, 201);
     } catch {
       // Retry on rare primary-key collision

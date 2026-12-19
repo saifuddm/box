@@ -10,6 +10,12 @@ import { LIMITS } from "./types";
  * Deployed Workers also refuse private and loopback targets at Cloudflare's edge,
  * which covers DNS rebinding between our lookup and fetch()'s own lookup.
  * `wrangler dev` has no such guard, so these checks are the only ones locally.
+ *
+ * The og:image URL is stored only if its host passes the same checks, but the
+ * viewer's browser loads it with its own DNS and network, which is a separate
+ * trust boundary: an image host can still see the viewer's IP, and the check
+ * can't account for the viewer's local DNS. Clients must render title and
+ * siteName as plain text.
  */
 
 export interface LinkMeta {
@@ -265,36 +271,149 @@ function cleanImageUrl(raw: string | undefined, base: URL): string | null {
   }
   try {
     const url = new URL(decodeEntities(raw).trim(), base);
-    // The viewer's browser loads this image, so apply the same address rules.
+    // fetchLinkMeta also checks the image host's DNS before storing it.
     return isAllowedUrl(url) && url.href.length <= 2048 ? url.href : null;
   } catch {
     return null;
   }
 }
 
-/** Reads og:title (or <title>), og:site_name, and og:image from a page's head. */
-export function parseLinkMeta(html: string, pageUrl: URL): LinkMeta {
-  const headEnd = html.search(/<\/head\s*>/i);
-  const head = headEnd === -1 ? html : html.slice(0, headEnd);
+const isSpace = (ch: string) =>
+  ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
 
-  const meta = new Map<string, string>();
-  for (const tag of head.matchAll(/<meta\b[^>]*>/gi)) {
-    const attrs = new Map<string, string>();
-    for (const attr of tag[0].matchAll(
-      /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
-    )) {
-      attrs.set(attr[1].toLowerCase(), attr[2] ?? attr[3] ?? attr[4] ?? "");
+/** Parses a start tag's attribute text. The first of duplicate attributes wins, as in HTML. */
+function parseAttributes(text: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    while (i < n && (isSpace(text[i]) || text[i] === "/")) i++;
+    const nameStart = i;
+    while (
+      i < n &&
+      !isSpace(text[i]) &&
+      text[i] !== "/" &&
+      text[i] !== "=" &&
+      text[i] !== ">"
+    ) {
+      i++;
     }
-    const key = (attrs.get("property") ?? attrs.get("name"))?.toLowerCase();
-    const content = attrs.get("content");
-    if (key && content != null && !meta.has(key)) {
-      meta.set(key, content);
+    const name = text.slice(nameStart, i).toLowerCase();
+    if (!name) {
+      i++;
+      continue;
+    }
+    while (i < n && isSpace(text[i])) i++;
+    let value = "";
+    if (text[i] === "=") {
+      i++;
+      while (i < n && isSpace(text[i])) i++;
+      const quote = text[i];
+      if (quote === '"' || quote === "'") {
+        const close = text.indexOf(quote, i + 1);
+        const stop = close === -1 ? n : close;
+        value = text.slice(i + 1, stop);
+        i = stop + 1;
+      } else {
+        const valueStart = i;
+        while (i < n && !isSpace(text[i])) i++;
+        value = text.slice(valueStart, i);
+      }
+    }
+    if (!attrs.has(name)) {
+      attrs.set(name, value);
+    }
+  }
+  return attrs;
+}
+
+/** Index of the `>` that ends a tag, skipping quoted attribute values, or -1. */
+function findTagEnd(html: string, from: number): number {
+  let quote = "";
+  let afterEquals = false;
+  for (let i = from; i < html.length; i++) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === ">") {
+      return i;
+    } else if ((ch === '"' || ch === "'") && afterEquals) {
+      quote = ch;
+    }
+    if (!isSpace(ch)) {
+      afterEquals = !quote && ch === "=";
+    }
+  }
+  return -1;
+}
+
+/** Elements whose content is text, not markup, up to their end tag. */
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "title",
+  "textarea",
+  "template",
+]);
+
+/**
+ * Reads og:title (or <title>), og:site_name, and og:image from a page's head.
+ * One left-to-right pass, linear in the input: it skips comments and the bodies
+ * of script, style, and similar elements, honors quoted `>` in attributes, and
+ * stops at </head>.
+ */
+export function parseLinkMeta(html: string, pageUrl: URL): LinkMeta {
+  // Lowercase ASCII only, so indexes in `lower` match `html`.
+  const lower = html.replace(/[A-Z]+/g, (s) => s.toLowerCase());
+  const meta = new Map<string, string>();
+  let title: string | undefined;
+
+  let i = 0;
+  while (i < lower.length) {
+    const lt = lower.indexOf("<", i);
+    if (lt === -1) break;
+
+    if (lower.startsWith("<!--", lt)) {
+      const close = lower.indexOf("-->", lt + 4);
+      if (close === -1) break;
+      i = close + 3;
+      continue;
+    }
+
+    const nameMatch = /^<(\/?)([a-z][a-z0-9-]*)/.exec(lower.slice(lt, lt + 40));
+    if (!nameMatch) {
+      i = lt + 1;
+      continue;
+    }
+    const [opening, slash, name] = nameMatch;
+    const end = findTagEnd(lower, lt + opening.length);
+    if (end === -1) break;
+    i = end + 1;
+
+    if (slash) {
+      if (name === "head") break;
+      continue;
+    }
+
+    if (name === "meta") {
+      const attrs = parseAttributes(html.slice(lt + opening.length, end));
+      const key = (attrs.get("property") ?? attrs.get("name"))?.toLowerCase();
+      const content = attrs.get("content");
+      if (key && content != null && !meta.has(key)) {
+        meta.set(key, content);
+      }
+    } else if (RAW_TEXT_ELEMENTS.has(name)) {
+      const close = lower.indexOf(`</${name}`, i);
+      if (close === -1) break;
+      if (name === "title" && title === undefined) {
+        title = html.slice(i, close);
+      }
+      i = close;
     }
   }
 
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(head)?.[1];
   return {
-    title: cleanText(meta.get("og:title") ?? titleTag, 300),
+    title: cleanText(meta.get("og:title") ?? title, 300),
     siteName: cleanText(meta.get("og:site_name"), 100),
     image: cleanImageUrl(meta.get("og:image"), pageUrl),
   };
@@ -324,6 +443,9 @@ export async function fetchLinkMeta(
   const signal = AbortSignal.timeout(
     options.timeoutMs ?? LIMITS.LINK_PREVIEW_TIMEOUT_MS,
   );
+
+  // Text found before a failure or the deadline is kept, without its image.
+  let found: LinkMeta | null = null;
 
   const run = async (): Promise<LinkMeta> => {
     let url = start;
@@ -365,13 +487,24 @@ export async function fetchLinkMeta(
         LIMITS.LINK_PREVIEW_MAX_BYTES,
         signal,
       );
-      return parseLinkMeta(html, url);
+      const meta = parseLinkMeta(html, url);
+      found = { ...meta, image: null };
+      if (!meta.image) {
+        return found;
+      }
+      // The image host gets the same DNS check, unless it is the page's own host,
+      // which was just checked. An image that can't be verified is dropped.
+      const image = new URL(meta.image);
+      const imageAllowed =
+        image.hostname === url.hostname ||
+        (await isAllowedTarget(image, fetchFn, signal));
+      return imageAllowed ? meta : found;
     }
   };
 
   try {
     return await Promise.race([run(), rejectOnAbort(signal)]);
   } catch {
-    return EMPTY_LINK_META;
+    return found ?? EMPTY_LINK_META;
   }
 }

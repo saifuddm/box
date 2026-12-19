@@ -176,8 +176,21 @@ function applyMigrations(sqlite: DatabaseSync, files: string[]) {
   }
 }
 
-/** Enough of D1 for the Worker: numbered ?N params, first/all/run, and a transactional batch. */
-function createD1(sqlite: DatabaseSync): Env["DB"] {
+type Interleave = { sql: string; run: () => Promise<unknown> };
+
+/**
+ * Enough of D1 for the Worker: numbered ?N params, first/all/run, and a
+ * transactional batch. `interleaves` runs another request just before the first
+ * statement or batch whose SQL contains a fragment, to reproduce races.
+ */
+function createD1(sqlite: DatabaseSync, interleaves: Interleave[] = []): Env["DB"] {
+  const interleave = async (sqls: string[]) => {
+    const index = interleaves.findIndex((h) => sqls.some((sql) => sql.includes(h.sql)));
+    if (index !== -1) {
+      const [hook] = interleaves.splice(index, 1);
+      await hook.run();
+    }
+  };
   const statement = (sql: string, params: SqlValue[] = []) => {
     const runNow = () => ({
       results: [],
@@ -185,20 +198,27 @@ function createD1(sqlite: DatabaseSync): Env["DB"] {
       meta: { changes: Number(sqlite.prepare(sql).run(...params).changes) },
     });
     return {
+      sql,
       bind: (...next: SqlValue[]) => statement(sql, next),
-      first: async () => sqlite.prepare(sql).get(...params) ?? null,
-      all: async () => ({
-        results: sqlite.prepare(sql).all(...params),
-        success: true,
-        meta: {},
-      }),
-      run: async () => runNow(),
+      first: async () => {
+        await interleave([sql]);
+        return sqlite.prepare(sql).get(...params) ?? null;
+      },
+      all: async () => {
+        await interleave([sql]);
+        return { results: sqlite.prepare(sql).all(...params), success: true, meta: {} };
+      },
+      run: async () => {
+        await interleave([sql]);
+        return runNow();
+      },
       runNow,
     };
   };
   return {
     prepare: (sql: string) => statement(sql),
     batch: async (statements: ReturnType<typeof statement>[]) => {
+      await interleave(statements.map((s) => s.sql));
       sqlite.exec("BEGIN");
       try {
         const results = statements.map((s) => s.runNow());
@@ -217,13 +237,22 @@ function setupWorker() {
   sqlite.exec("PRAGMA foreign_keys = ON");
   applyMigrations(sqlite, MIGRATION_FILES);
 
+  const interleaves: Interleave[] = [];
+  /** Runs `run` once, just before the Worker's next SQL containing `sql`. */
+  const before = (sql: string, run: () => Promise<unknown>) => {
+    interleaves.push({ sql, run });
+  };
+
   const deletedKeys: string[] = [];
+  const objectSizes = new Map<string, number>();
   const env = {
-    DB: createD1(sqlite),
+    DB: createD1(sqlite, interleaves),
     BUCKET: {
       delete: async (keys: string | string[]) => {
         deletedKeys.push(...[keys].flat());
       },
+      head: async (key: string) =>
+        objectSizes.has(key) ? { size: objectSizes.get(key) } : null,
     },
     SERVER_PEPPER: "test-pepper",
   } as unknown as Env;
@@ -305,6 +334,17 @@ function setupWorker() {
     return { id, r2Key };
   }
 
+  /** Reserves an upload and stores its object, ready for the commit route. */
+  async function reserveUpload(boxId: string, sizeBytes: number) {
+    const res = await call("POST", `/api/boxes/${boxId}/uploads`, {
+      body: { filename: "up.bin", mimeType: "application/octet-stream", sizeBytes, kind: "file" },
+    });
+    expect(res.status).toBe(201);
+    const itemId = res.body.itemId as string;
+    objectSizes.set(`${boxId}/${itemId}/up.bin`, sizeBytes);
+    return itemId;
+  }
+
   async function listItems(boxId: string, cookie?: string) {
     const res = await call("GET", `/api/boxes/${boxId}`, { cookie });
     expect(res.status).toBe(200);
@@ -327,11 +367,22 @@ function setupWorker() {
   const itemExists = (itemId: string) =>
     Boolean(sqlite.prepare(`SELECT 1 FROM items WHERE id = ?1`).get(itemId));
 
+  const quotaReserved = () =>
+    (sqlite.prepare(`SELECT reserved_bytes FROM quota WHERE id = 1`).get() as {
+      reserved_bytes: number;
+    }).reserved_bytes;
+  const sql = (query: string, ...params: SqlValue[]) =>
+    sqlite.prepare(query).all(...params).map((row) => ({ ...row }));
+
   return {
     call,
+    before,
+    sql,
+    quotaReserved,
     createBox,
     addNote,
     addFile,
+    reserveUpload,
     listItems,
     bytesUsed,
     quotaActive,
@@ -836,5 +887,177 @@ describe("link previews on text items", () => {
     });
     expect((edited.body.item as { linkMeta: unknown }).linkMeta).toBeNull();
     expect((await w.listItems(box.id)).find((i) => i.id === link)?.linkMeta).toBeNull();
+  });
+});
+
+describe("concurrent requests keep counts and order consistent", () => {
+  it("a delete during an upload commit can't leave bytes charged for a missing item", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+    const fileId = await w.reserveUpload(box.id, 1024);
+
+    let raced: { status: number } | undefined;
+    w.before("bytes_used = bytes_used +", async () => {
+      raced = await w.call("DELETE", `/api/boxes/${box.id}/items/${fileId}`);
+    });
+    const committed = await w.call("POST", `/api/boxes/${box.id}/uploads/${fileId}/commit`);
+
+    // The delete ran while the item was still pending, so it couldn't see it.
+    expect(raced?.status).toBe(404);
+    expect(committed.status).toBe(200);
+    expect(w.itemExists(fileId)).toBe(true);
+    expect(w.bytesUsed(box.id)).toBe(1024);
+    expect(w.quotaActive()).toBe(1024);
+    expect(w.quotaReserved()).toBe(0);
+  });
+
+  it("a committed upload lands at the newest end even after a reorder", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+    const fileId = await w.reserveUpload(box.id, 10);
+    const a = await w.addNote(box.id, "a");
+    const b = await w.addNote(box.id, "b");
+    expect((await w.call("PUT", `/api/boxes/${box.id}/order`, { body: { itemIds: [b, a] } })).status).toBe(200);
+
+    expect((await w.call("POST", `/api/boxes/${box.id}/uploads/${fileId}/commit`)).status).toBe(200);
+    expect((await w.listItems(box.id)).map((i) => i.id)).toEqual([b, a, fileId]);
+    expect(w.sql(`SELECT position FROM items WHERE box_id = ?1 ORDER BY position`, box.id)).toEqual([
+      { position: 1 },
+      { position: 2 },
+      { position: 3 },
+    ]);
+  });
+
+  it("an item delete during a box delete doesn't free its bytes twice", async () => {
+    const w = setupWorker();
+    const doomed = await w.createBox();
+    const kept = await w.createBox();
+    const small = w.addFile(doomed.id, 100);
+    w.addFile(doomed.id, 400);
+    w.addFile(kept.id, 500);
+    expect(w.quotaActive()).toBe(1000);
+
+    w.before("DELETE FROM boxes", () =>
+      w.call("DELETE", `/api/boxes/${doomed.id}/items/${small.id}`),
+    );
+    expect((await w.call("DELETE", `/api/boxes/${doomed.id}`)).status).toBe(200);
+    expect(w.quotaActive()).toBe(500);
+  });
+
+  it("a reorder rejects an item deleted after the request started", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+    const a = await w.addNote(box.id, "a");
+    const b = await w.addNote(box.id, "b");
+    const c = await w.addNote(box.id, "c");
+
+    w.before("SET position", () => w.call("DELETE", `/api/boxes/${box.id}/items/${b}`));
+    const res = await w.call("PUT", `/api/boxes/${box.id}/order`, { body: { itemIds: [c, b, a] } });
+    expect(res.status).toBe(409);
+    expect((await w.listItems(box.id)).map((i) => i.id)).toEqual([a, c]);
+  });
+
+  it("an edit of an item deleted meanwhile returns 404", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+    const note = await w.addNote(box.id, "note");
+
+    w.before("UPDATE items SET body", () => w.call("DELETE", `/api/boxes/${box.id}/items/${note}`));
+    const res = await w.call("PATCH", `/api/boxes/${box.id}/items/${note}`, { body: { content: "edited" } });
+    expect(res.status).toBe(404);
+    expect(w.itemExists(note)).toBe(false);
+  });
+
+  it("a plain pairing request racing a forced one returns the forced code", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+
+    let forced: { status: number; body: Record<string, unknown> } | undefined;
+    w.before("INSERT INTO pairing_codes", async () => {
+      forced = await w.call("POST", `/api/boxes/${box.id}/pair`, { body: { force: true } });
+    });
+    const plain = await w.call("POST", `/api/boxes/${box.id}/pair`);
+
+    expect(forced?.status).toBe(201);
+    expect(plain.body.code).toBe(forced?.body.code);
+    expect(w.sql(`SELECT code FROM pairing_codes WHERE box_id = ?1`, box.id)).toEqual([
+      { code: forced?.body.code },
+    ]);
+  });
+});
+
+describe("parseLinkMeta reads HTML the way a browser does", () => {
+  const base = new URL("https://news.example/");
+
+  it("ignores comments and script text, and allows > inside quoted values", () => {
+    const html = `<head>
+      <!-- <meta property="og:title" content="Old title"> </head> -->
+      <script>var s = '<meta property="og:site_name" content="Fake">'; document.write("</head>");</script>
+      <meta property="og:title" content="Is 5 > 4? Yes">
+      <meta property=og:image content=/don't.png>
+      <meta property="og:site_name" content="Live site">
+    </head>`;
+    expect(parseLinkMeta(html, base)).toEqual({
+      title: "Is 5 > 4? Yes",
+      siteName: "Live site",
+      image: "https://news.example/don't.png",
+    });
+  });
+
+  it("stays fast on hostile markup", () => {
+    const size = 256 * 1024;
+    const hostile = [
+      "<meta a".repeat(size / 7),
+      "<title>".repeat(size / 7),
+      "<!--".repeat(size / 4),
+      '<meta content="'.repeat(size / 15),
+      "<meta a=b c=d e=f".repeat(size / 17),
+      `<meta ${"a".repeat(size)}>`,
+    ];
+    const started = performance.now();
+    for (const html of hostile) {
+      parseLinkMeta(html, base);
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("link preview images", () => {
+  const pageWithImage = (image: string) =>
+    htmlPage(`<head><meta property="og:title" content="Story"><meta property="og:image" content="${image}"></head>`);
+
+  it("keeps an image only if its host resolves to public addresses in time", async () => {
+    const net = fakeNetwork(
+      {
+        "news.example": ["93.184.216.34"],
+        "cdn.example": ["93.184.216.40"],
+        "intranet.example": ["10.0.0.9"],
+      },
+      {
+        "https://news.example/public": pageWithImage("https://cdn.example/a.png"),
+        "https://news.example/private": pageWithImage("https://intranet.example/a.png"),
+        "https://news.example/unknown": pageWithImage("https://nowhere.example/a.png"),
+      },
+    );
+    const run = (path: string) => fetchLinkMeta(new URL(`https://news.example${path}`), { fetch: net.fetch });
+
+    expect(await run("/public")).toEqual({ title: "Story", siteName: null, image: "https://cdn.example/a.png" });
+    expect(await run("/private")).toEqual({ title: "Story", siteName: null, image: null });
+    expect(await run("/unknown")).toEqual({ title: "Story", siteName: null, image: null });
+    // The image hosts were only looked up, never requested.
+    expect(net.pageRequests.every((u) => u.startsWith("https://news.example/"))).toBe(true);
+  });
+
+  it("keeps the title and drops the image when the image's DNS check runs past the deadline", async () => {
+    const net = fakeNetwork(
+      { "news.example": ["93.184.216.34"] },
+      { "https://news.example/": pageWithImage("https://slow-dns.example/a.png") },
+    );
+    const slowFetch = ((input: string, init?: RequestInit) =>
+      String(input).includes("name=slow-dns.example")
+        ? new Promise<Response>(() => {})
+        : net.fetch(input, init)) as typeof fetch;
+    const meta = await fetchLinkMeta(new URL("https://news.example/"), { fetch: slowFetch, timeoutMs: 100 });
+    expect(meta).toEqual({ title: "Story", siteName: null, image: null });
   });
 });
