@@ -1,115 +1,119 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { HomeIcon, ArrowRightIcon, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ChevronLeft, ScanLine } from "lucide-react";
+import { SiteHeader } from "@/components/SiteHeader";
+import { CodeInput } from "@/components/motion/CodeInput";
+import { QrScanner } from "@/components/QrScanner";
+import { canScanQr, readScan } from "@/lib/qr-scan";
 import { resolvePairingCode } from "@/lib/api";
-
-function formatInputCode(raw: string): string {
-  const clean = raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 6);
-  if (clean.length > 3) {
-    return `${clean.slice(0, 3)}-${clean.slice(3)}`;
-  }
-  return clean;
-}
+import {
+  formatCode,
+  pairingErrorMessage,
+  useOpenCode,
+} from "@/lib/use-open-code";
 
 export default function OpenCodePage() {
   const navigate = useNavigate();
-  const [code, setCode] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const openCode = useOpenCode();
+  const reduce = useReducedMotion();
+  const canScan = canScanQr();
+  const [params] = useSearchParams();
+  const scanning = canScan && params.has("scan");
+  const [found, setFound] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  // The camera reads the same code many times a second, so a code that failed once isn't tried again.
+  const rejected = useRef(new Set<string>());
 
-  const rawCode = code.replace(/[^A-Z0-9]/gi, "");
+  const setScanning = (on: boolean) => {
+    setFound(null);
+    setScanError(null);
+    navigate({ search: on ? "?scan" : "" }, { replace: true });
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (rawCode.length !== 6) {
-      setError("Enter a 6-character pairing code (for example: K7M-9P2).");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const result = await resolvePairingCode({
-        code: rawCode,
-      });
-      navigate(`/${result.boxId}`);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Pairing code is invalid or expired.",
+  const onScan = async (text: string) => {
+    if (rejected.current.has(text)) return false;
+    const target = readScan(text, window.location.origin);
+    if (!target) {
+      rejected.current.add(text);
+      setScanError(
+        "That QR code isn't a Box link. Scan the code on a Box page.",
       );
-    } finally {
-      setLoading(false);
+      return false;
+    }
+    if ("path" in target) {
+      setFound("Found the box");
+      window.setTimeout(() => navigate(target.path), reduce ? 0 : 650);
+      return true;
+    }
+    try {
+      const { boxId } = await resolvePairingCode({ code: target.code });
+      setFound(`Found ${formatCode(target.code)}`);
+      window.setTimeout(() => navigate(`/${boxId}`), reduce ? 0 : 650);
+      return true;
+    } catch (err) {
+      rejected.current.add(text);
+      setScanError(pairingErrorMessage(err, target.code));
+      return false;
     }
   };
 
+  const fade = {
+    initial: { opacity: 0, y: reduce ? 0 : 8 },
+    animate: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: reduce ? 0 : -8 },
+  };
+
   return (
-    <div className="grid grid-rows-[2.5rem_1fr] min-h-screen p-8 sm:p-20 gap-12">
-      <div className="flex flex-row items-center gap-2">
-        <Button variant="outline" size="icon" asChild>
-          <Link to="/" aria-label="Home">
-            <HomeIcon className="w-4 h-4" />
-          </Link>
-        </Button>
-        <h2 className="text-2xl font-mono">/open</h2>
-      </div>
-
-      <div className="flex flex-col items-center justify-center max-w-md w-full mx-auto gap-6">
-        <div className="text-center space-y-2">
-          <h1 className="text-2xl font-bold">Open Box with Pairing Code</h1>
-          <p className="text-sm text-muted-foreground">
-            Generate a temporary 6-character code from any open box to jump to
-            it on this device.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="w-full space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="text-sm p-2.5 border border-maroon rounded bg-maroon/10 text-maroon"
-            >
-              {error}
-            </div>
+    <div className="mx-auto max-w-[1120px] px-4 pb-12 sm:px-7">
+      <SiteHeader />
+      <div className="mx-auto mt-12 grid max-w-[520px] gap-4">
+        <Link
+          to="/"
+          className="inline-flex w-fit items-center gap-1 text-sm text-sub no-underline hover:text-text"
+        >
+          <ChevronLeft className="size-4" /> Home
+        </Link>
+        <h1 className="m-0 text-4xl leading-[42px] font-[650] tracking-[-0.02em] text-balance">
+          Open a box
+        </h1>
+        <p className="m-0 max-w-[62ch] text-pretty text-sub">
+          {canScan
+            ? "Type the 6-character code shown on the other device, or scan its QR code."
+            : "Type the 6-character code shown on the other device."}
+        </p>
+        <AnimatePresence mode="wait" initial={false}>
+          {!scanning ? (
+            <motion.div key="code" className="panel gap-4 p-5" {...fade}>
+              <CodeInput onDone={openCode} autoFocus size="lg" />
+              {canScan && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setScanning(true)}
+                >
+                  <ScanLine className="size-4" /> Scan a QR code instead
+                </button>
+              )}
+            </motion.div>
+          ) : (
+            <motion.div key="scan" className="panel gap-3 p-4" {...fade}>
+              <QrScanner onScan={onScan} found={found} />
+              {scanError && (
+                <div role="alert" className="err">
+                  {scanError}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setScanning(false)}
+              >
+                Type a code instead
+              </button>
+            </motion.div>
           )}
-
-          <input
-            type="text"
-            inputMode="text"
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            value={code}
-            onChange={(e) => setCode(formatInputCode(e.target.value))}
-            placeholder="K7M-9P2"
-            aria-label="6-character pairing code"
-            disabled={loading}
-            autoFocus
-            className="w-full text-center font-mono text-3xl tracking-widest uppercase py-3 px-4 rounded-lg border-2 border-primary bg-card text-foreground placeholder:text-muted-foreground/40 outline-none focus:ring-2 focus:ring-ring"
-          />
-
-          <Button
-            type="submit"
-            disabled={loading || rawCode.length !== 6}
-            className="w-full cursor-pointer"
-            size="lg"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <>
-                Open Box
-                <ArrowRightIcon className="w-4 h-4 ml-1" />
-              </>
-            )}
-          </Button>
-        </form>
+        </AnimatePresence>
       </div>
     </div>
   );

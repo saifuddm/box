@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { Loader2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import PasswordDialog from "@/components/PasswordDialog";
 import { BoxView } from "@/components/box/BoxView";
+import {
+  ErrorScreen,
+  ExpiredScreen,
+  LoadingScreen,
+  LockedScreen,
+  NotFoundScreen,
+} from "@/components/box/BoxScreens";
 import {
   addTextItem,
   ApiError,
@@ -73,7 +77,9 @@ export default function BoxPage() {
           }
           setLoadError(err.message);
         } else {
-          setLoadError("Could not load box. Please try again.");
+          setLoadError(
+            "Couldn't reach Box. Check your connection and try again.",
+          );
         }
         setLoadState("error");
       }
@@ -208,52 +214,22 @@ export default function BoxPage() {
     navigate("/", { replace: true });
   }, [boxId, navigate]);
 
-  if (loadState === "loading") {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 motion-safe:animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (loadState === "not-found" || loadState === "expired") {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
-        <h1 className="text-3xl font-bold">
-          {loadState === "expired" ? "Box Expired" : "Box Not Found"}
-        </h1>
-        <p className="text-muted-foreground max-w-md">
-          {loadState === "expired"
-            ? "This box passed its 24-hour lifetime and is no longer accessible."
-            : "This box does not exist or has already been deleted."}
-        </p>
-        <div className="flex gap-3 mt-2">
-          <Button asChild>
-            <Link to="/create">Create New Box</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/">Home</Link>
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
+  if (loadState === "loading") return <LoadingScreen />;
+  if (loadState === "not-found") return <NotFoundScreen />;
+  if (loadState === "expired") return <ExpiredScreen />;
   if (loadState === "error") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-8 gap-4 text-center">
-        <h1 className="text-2xl font-bold">Something went wrong</h1>
-        <p className="text-muted-foreground">{loadError}</p>
-        <Button onClick={triggerReload}>Retry</Button>
-      </div>
+      <ErrorScreen
+        message={loadError ?? "Couldn't load the box. Try again."}
+        onRetry={triggerReload}
+      />
     );
   }
-
   if (loadState === "locked" && meta && meta.passSalt) {
     return (
-      <PasswordDialog
+      <LockedScreen
         boxId={meta.id}
-        boxName={meta.name}
+        name={meta.name}
         passSalt={meta.passSalt}
         onUnlocked={triggerReload}
       />

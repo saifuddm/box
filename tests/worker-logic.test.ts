@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveAuthKey, generateSaltHex } from "../src/lib/crypto";
+import { readScan } from "../src/lib/qr-scan";
 import {
   hmacSha256Hex,
   isValidHex,
@@ -107,7 +108,9 @@ describe("R2 presigned URL signing and XSS defenses", () => {
     );
     expect(parsed.pathname).toBe("/box-objects/box123/item456/photo.png");
     expect(parsed.searchParams.get("X-Amz-Expires")).toBe("300");
-    expect(parsed.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
+    expect(parsed.searchParams.get("X-Amz-Signature")).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
     expect(elapsedMs).toBeLessThan(100);
   });
 
@@ -122,9 +125,9 @@ describe("R2 presigned URL signing and XSS defenses", () => {
       nowSeconds: 1_765_000_000,
     });
     const htmlParsed = new URL(htmlUrl.url);
-    expect(
-      htmlParsed.searchParams.get("response-content-disposition"),
-    ).toMatch(/^attachment;/);
+    expect(htmlParsed.searchParams.get("response-content-disposition")).toMatch(
+      /^attachment;/,
+    );
     expect(htmlParsed.searchParams.get("response-content-type")).toBe(
       "application/octet-stream",
     );
@@ -145,5 +148,25 @@ describe("R2 presigned URL signing and XSS defenses", () => {
     expect(pngParsed.searchParams.get("response-content-type")).toBe(
       "image/png",
     );
+  });
+});
+
+describe("readScan", () => {
+  const origin = "https://box.example";
+
+  it("opens box links on this site only", () => {
+    expect(readScan("https://box.example/ti4C-DmZTANZ5k", origin)).toEqual({
+      path: "/ti4C-DmZTANZ5k",
+    });
+    expect(readScan("https://evil.example/ti4C-DmZTANZ5k", origin)).toBeNull();
+    expect(readScan("https://box.example.evil.example/x", origin)).toBeNull();
+    expect(readScan("javascript:alert(1)", origin)).toBeNull();
+    expect(readScan("https://box.example/", origin)).toBeNull();
+  });
+
+  it("reads pairing codes with or without the dash", () => {
+    expect(readScan(" k7m-9p2 ", origin)).toEqual({ code: "K7M9P2" });
+    expect(readScan("K7M9P2", origin)).toEqual({ code: "K7M9P2" });
+    expect(readScan("K7M-9P", origin)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --font-geist-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-geist-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -173,6 +174,7 @@ body {
 }
 
 .dark {
+  color-scheme: dark;
   /* Catppuccin Macchiato (Dark Theme) */
   --base: #24273a;
   --text: #cad3f5;

@@ -17,12 +17,14 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  ScanLine,
   User,
 } from "lucide-react";
 import { HeaderLink, SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { BoxIcon } from "@/components/BoxIcon";
 import { CodeInput } from "@/components/motion/CodeInput";
+import { canScanQr } from "@/lib/qr-scan";
 import { useSfx } from "@/components/motion/useSfx";
 import type { Mood } from "@/components/motion/Mascot";
 import { LazyMascot } from "@/components/motion/LazyMascot";
@@ -498,7 +500,14 @@ export default function HomePage() {
 
           <div className="grid gap-2">
             <div className="muted">Opening a box from another device?</div>
-            <CodeInput onDone={enterCode} />
+            <div className="flex flex-wrap items-start gap-3">
+              <CodeInput onDone={enterCode} />
+              {canScanQr() && (
+                <Link to="/open?scan" className="btn">
+                  <ScanLine className="size-4" /> Scan QR
+                </Link>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-sub">
