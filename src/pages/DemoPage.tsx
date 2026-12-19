@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { BoxView } from "@/components/box/BoxView";
 import type { BoxItem } from "@/lib/api";
+import { inOrder } from "@/lib/box-helpers";
 
 const NOTES = [
   `# Welcome to Box!
@@ -13,6 +14,11 @@ This is a **demo box** that lives only in this browser tab. Nothing you add here
 - Move things between devices with no account
 - Lock a box with a password, stretched in your browser
 - Everything is deleted after 24 hours`,
+  `Try it out
+- [x] Open the demo
+- [ ] Tick this box
+- [ ] Drag ⠿ to move a card
+- [ ] Press × on a card, then Undo`,
   `# How to add things
 1. Type in the box above and press **Add**, or ⌘↵
 2. Press **⌘V** or **Ctrl+V** anywhere on the page to paste
@@ -38,6 +44,7 @@ function demoItem(
     sizeBytes: new Blob([body]).size,
     hideContent: false,
     createdAt,
+    linkMeta: null,
   };
 }
 
@@ -65,6 +72,16 @@ export default function DemoPage() {
     [items.length],
   );
 
+  const editText = useCallback((itemId: string, body: string) => {
+    setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, body } : i)));
+  }, []);
+  const deleteItem = useCallback(async (itemId: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== itemId));
+  }, []);
+  const reorder = useCallback((itemIds: string[]) => {
+    setItems((prev) => inOrder(prev, itemIds));
+  }, []);
+
   return (
     <BoxView
       name="demo"
@@ -77,6 +94,9 @@ export default function DemoPage() {
       items={items}
       shareUrl={`${window.location.origin}/demo`}
       addText={addText}
+      editText={editText}
+      deleteItem={deleteItem}
+      reorder={reorder}
       aside={
         <aside className="panel gap-2.5" aria-label="About this demo">
           <h2 className="m-0 text-[15px] font-semibold">This is a demo box</h2>

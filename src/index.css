@@ -344,6 +344,72 @@ body {
       color: var(--text);
     }
   }
+  .grip {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--sub);
+    cursor: grab;
+    border: 0;
+    background: transparent;
+    touch-action: none;
+  }
+  .grip:active {
+    cursor: grabbing;
+  }
+  .grip:focus-visible,
+  .ck:focus-visible {
+    outline: 2px solid var(--mauve);
+    outline-offset: 2px;
+  }
+  .ck {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 3px 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ck .bx {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .ck .bx svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .dark .ck .bx svg {
+    stroke: #24273a;
+  }
+  .ck .tx {
+    position: relative;
+    transition: color 200ms;
+  }
+  .ck .tx i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 52%;
+    height: 1.5px;
+    background: currentColor;
+    transform-origin: left;
+  }
   .panel {
     background: var(--surface);
     border-radius: 16px;

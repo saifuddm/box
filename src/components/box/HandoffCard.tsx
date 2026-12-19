@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import { Rolling } from "@/components/motion/NumberChip";
+import { useSfx } from "@/components/motion/useSfx";
 import { useNow } from "@/lib/box-helpers";
 import { formatCode } from "@/lib/use-open-code";
 
@@ -10,14 +11,21 @@ const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 
 type Code = { code: string; expiresAt: number };
 
-/** A QR code of the box link next to a pairing code and its countdown. Asks for the code when it first shows. */
+/**
+ * A QR code of the box link next to a pairing code and its countdown. Asks for the code when it first shows, and
+ * for a new one, which retires the old, when someone presses New code or `fresh` changes.
+ */
 export function HandoffCard({
   url,
   requestCode,
+  fresh = 0,
   onClose,
 }: {
   url: string;
-  requestCode: () => Promise<Code>;
+  /** With force, the Worker replaces a live code instead of returning it again. */
+  requestCode: (force: boolean) => Promise<Code>;
+  /** Changes when the page's menu asks for a new code. */
+  fresh?: number;
   /** Shown as a close button on phones, where the card opens from a button. */
   onClose?: () => void;
 }) {
@@ -27,23 +35,35 @@ export function HandoffCard({
   const now = useNow(1000);
   const reduce = useReducedMotion();
 
-  const settle = useCallback((request: Promise<Code>) => {
-    request
-      .then(setCode, (e: unknown) =>
-        setError(
-          e instanceof Error ? e.message : "Couldn't get a pairing code.",
-        ),
-      )
-      .finally(() => setBusy(false));
-  }, []);
+  const { sfx } = useSfx();
 
-  useEffect(() => settle(requestCode()), [requestCode, settle]);
+  // Only the latest request's answer shows, so a slow first request can't replace a newer code.
+  const latest = useRef(0);
+  const load = useCallback(
+    (force: boolean) => {
+      const n = ++latest.current;
+      setBusy(true);
+      setError(null);
+      requestCode(force)
+        .then(
+          (c) => n === latest.current && setCode(c),
+          (e: unknown) =>
+            n === latest.current &&
+            setError(
+              e instanceof Error ? e.message : "Couldn't get a pairing code.",
+            ),
+        )
+        .finally(() => n === latest.current && setBusy(false));
+    },
+    [requestCode],
+  );
 
-  const retry = () => {
-    setBusy(true);
-    setError(null);
-    settle(requestCode());
-  };
+  const shownFresh = useRef(fresh);
+  useEffect(() => {
+    const force = fresh !== shownFresh.current;
+    shownFresh.current = fresh;
+    load(force);
+  }, [fresh, load]);
 
   const left = code ? Math.max(0, code.expiresAt - now) : 0;
   const shown = code && left > 0 ? formatCode(code.code) : "···-···";
@@ -126,16 +146,17 @@ export function HandoffCard({
               "Code expired"
             )}
           </span>
-          {(error || (code && left === 0)) && (
-            <button
-              type="button"
-              className="btn sm mt-1 justify-self-start"
-              disabled={busy}
-              onClick={retry}
-            >
-              New code
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn sm mt-1 justify-self-start"
+            disabled={busy}
+            onClick={() => {
+              sfx("tick");
+              load(true);
+            }}
+          >
+            New code
+          </button>
         </div>
       </div>
       <div className="muted">

@@ -14,13 +14,17 @@ import {
   ApiError,
   createPairingCode,
   deleteBox,
+  deleteItem,
   getBox,
   getBoxMeta,
+  reorderItems,
+  updateTextItem,
   uploadFileToBox,
   type BoxDetail,
   type BoxItem,
   type BoxMeta,
 } from "@/lib/api";
+import { inOrder } from "@/lib/box-helpers";
 
 // Keyed by the box ID, so moving between boxes (such as Back from a new box) starts from a clean load.
 export default function BoxPage() {
@@ -211,7 +215,143 @@ function BoxRoute({ boxId }: { boxId: string }) {
     [boxId, addItems],
   );
 
-  const requestCode = useCallback(() => createPairingCode(boxId), [boxId]);
+  const requestCode = useCallback(
+    (force: boolean) =>
+      createPairingCode(boxId, force ? { force: true } : undefined),
+    [boxId],
+  );
+
+  // Edits, reorders, and deletes go to the Worker one at a time, in the order they were made, so the last one wins.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueue = useCallback(<T,>(task: () => Promise<T>) => {
+    const run = queue.current.then(task);
+    queue.current = run.catch(() => {});
+    return run;
+  }, []);
+
+  // After a failed change, show what the Worker has.
+  const resync = useCallback(async () => {
+    try {
+      const detail = await getBox(boxId);
+      setBox(detail);
+      setItems(detail.items);
+    } catch {
+      // The next load or action shows the error.
+    }
+  }, [boxId]);
+
+  const editText = useCallback(
+    (itemId: string, body: string) => {
+      setItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, body } : i)),
+      );
+      enqueue(() => updateTextItem(boxId, itemId, body)).catch(
+        (err: unknown) => {
+          toast.error(
+            err instanceof Error ? err.message : "Couldn't save that change.",
+          );
+          void resync();
+        },
+      );
+    },
+    [boxId, enqueue, resync],
+  );
+
+  const reorder = useCallback(
+    (itemIds: string[]) => {
+      setItems((prev) => inOrder(prev, itemIds));
+      enqueue(async () => {
+        try {
+          await reorderItems(boxId, itemIds);
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 409)) throw err;
+          // Another device added or deleted an item. Keep this order for the rest, with new items on top, and try once more.
+          const detail = await getBox(boxId);
+          const ordered = inOrder(detail.items, itemIds);
+          setBox(detail);
+          setItems(ordered);
+          await reorderItems(
+            boxId,
+            ordered.map((i) => i.id),
+          );
+        }
+      }).catch((err: unknown) => {
+        toast.error(
+          err instanceof Error ? err.message : "Couldn't save the new order.",
+        );
+        void resync();
+      });
+    },
+    [boxId, enqueue, resync],
+  );
+
+  const removeItem = useCallback(
+    async (itemId: string) => {
+      try {
+        await enqueue(() => deleteItem(boxId, itemId));
+      } catch (err) {
+        // Already gone, such as when another device deleted it.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+      setItems((prev) => prev.filter((i) => i.id !== itemId));
+      // The Worker frees the item's storage, so the chips follow its count.
+      getBoxMeta(boxId).then(
+        (m) =>
+          setBox((prev) =>
+            prev
+              ? { ...prev, bytesUsed: m.bytesUsed, itemCount: m.itemCount }
+              : prev,
+          ),
+        () => {},
+      );
+    },
+    [boxId, enqueue],
+  );
+
+  // A note that is a single https link gets its preview in the background. Until it arrives, check every few
+  // seconds, a few times; an empty preview means the Worker tried and found nothing.
+  const waitingForPreview = items
+    .filter(
+      (i) =>
+        i.kind === "text" &&
+        i.linkMeta === null &&
+        /^https:\/\/\S+$/i.test(i.body?.trim() ?? ""),
+    )
+    .map((i) => i.id)
+    .join();
+  useEffect(() => {
+    if (!waitingForPreview || loadState !== "ready") return;
+    let tries = 0;
+    let timer = 0;
+    let live = true;
+    const poll = () => {
+      timer = window.setTimeout(
+        async () => {
+          try {
+            const detail = await getBox(boxId);
+            if (!live) return;
+            const meta = new Map(detail.items.map((i) => [i.id, i.linkMeta]));
+            setItems((prev) =>
+              prev.map((i) =>
+                i.linkMeta === null && meta.get(i.id)
+                  ? { ...i, linkMeta: meta.get(i.id) ?? null }
+                  : i,
+              ),
+            );
+          } catch {
+            // Try again on the next round.
+          }
+          if (live && ++tries < 4) poll();
+        },
+        2000 * (tries + 1),
+      );
+    };
+    poll();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [boxId, waitingForPreview, loadState]);
 
   const removeBox = useCallback(async () => {
     await deleteBox(boxId);
@@ -257,6 +397,9 @@ function BoxRoute({ boxId }: { boxId: string }) {
       previews={previews}
       addText={addText}
       addFiles={addFiles}
+      editText={editText}
+      deleteItem={removeItem}
+      reorder={reorder}
       requestCode={requestCode}
       deleteBox={removeBox}
       onExpire={onExpire}
