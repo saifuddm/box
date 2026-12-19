@@ -38,6 +38,14 @@
   --blue: #1e66f5;
   --lavender: #7287fd;
 
+  /* Redesign tokens (docs/design): card surfaces, hairlines, secondary text, chips, the logo tile */
+  --surface: #ffffff;
+  --line: #dce0e8;
+  --line2: #bcc0cc;
+  --sub: #6c6f85;
+  --chip: #e6e9ef;
+  --tile: #c6a0f6;
+
   --radius: 0.625rem;
 
   /* shadcn/ui colors mapped to Catppuccin Latte */
@@ -102,6 +110,12 @@
   --color-flamingo: var(--flamingo);
   --color-rosewater: var(--rosewater);
   --color-text: var(--text);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-sub: var(--sub);
+  --color-chip: var(--chip);
+  --color-tile: var(--tile);
   --color-subtext1: var(--subtext1);
   --color-subtext0: var(--subtext0);
   --color-overlay2: var(--overlay2);
@@ -148,7 +162,14 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans);
+  font: 15px/22px var(--font-geist-sans);
+}
+
+/* The theme toggle reveals the new theme in a circle; turn off the default cross-fade. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 .dark {
@@ -181,6 +202,13 @@ body {
   --sapphire: #7dc4e4;
   --blue: #8aadf4;
   --lavender: #b7bdf8;
+
+  --surface: #363a4f;
+  --line: #494d64;
+  --line2: #5b6078;
+  --sub: #a5adcb;
+  --chip: #363a4f;
+  --tile: #c6a0f6;
 
   /* shadcn/ui colors mapped to Catppuccin Macchiato */
   --background: var(--base);
@@ -324,11 +352,158 @@ body {
   animation: float-up-down-6 7.5s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .box-bg {
+    animation: none !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* Shared pieces of the redesign, ported from design/playground. Utilities still override them. */
+@layer components {
+  .btn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line2);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .btn:focus-visible,
+  .ib:focus-visible {
+    outline: 2px solid var(--mauve);
+    outline-offset: 2px;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn.pri {
+    background: var(--mauve);
+    border-color: var(--mauve);
+    color: #fff;
+  }
+  .dark .btn.pri {
+    color: #24273a;
+  }
+  .btn.danger {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
+  }
+  .dark .btn.danger {
+    color: #24273a;
+  }
+  .btn.ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--sub);
+  }
+  .btn.sm {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .btn.lg {
+    height: 50px;
+    padding: 0 24px;
+    font-size: 16px;
+    border-radius: 12px;
+  }
+  .btn.ic {
+    width: 36px;
+    padding: 0;
+  }
+  .btn.on {
+    box-shadow: 0 0 0 2px var(--mauve);
+  }
+  .ib {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--sub);
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .ib:hover {
+      background: var(--chip);
+      color: var(--text);
+    }
+  }
+  .panel {
+    background: var(--surface);
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px var(--line);
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+  }
+  .chip {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+    line-height: 18px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--chip);
+    color: var(--sub);
+    white-space: nowrap;
+    transition:
+      background 300ms,
+      color 300ms;
+  }
+  .chip.warn {
+    background: color-mix(in srgb, var(--peach) 18%, transparent);
+    color: var(--peach);
+  }
+  .chip.crit {
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+    color: var(--red);
+  }
+  .chip number-flow-react {
+    font-variant-numeric: tabular-nums;
+  }
+  .kbd {
+    font: 500 12px var(--font-geist-mono);
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--chip);
+    color: var(--sub);
+  }
+  .tile {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--tile);
+    color: #24273a;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .muted {
+    color: var(--sub);
+    font-size: 13px;
   }
 }

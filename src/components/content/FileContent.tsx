@@ -58,7 +58,7 @@ function FileContent({ boxId, id, filename, sizeBytes }: FileContentProps) {
             <DownloadIcon />
           )}
         </Button>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground font-mono">
           {formatBytes(sizeBytes)}
         </span>
       </div>
