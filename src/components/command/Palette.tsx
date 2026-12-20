@@ -158,7 +158,13 @@ export default function Palette({
                 </Command.Item>
               </Command.Group>
               <Command.Group heading="Preferences">
-                <Command.Item onSelect={run(toggleSound)}>
+                {/* Runs during the tap, since iOS starts audio only from one. */}
+                <Command.Item
+                  onSelect={() => {
+                    toggleSound();
+                    onOpenChange(false);
+                  }}
+                >
                   {soundOn ? (
                     <VolumeX className="size-4" />
                   ) : (
