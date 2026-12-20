@@ -1257,31 +1257,43 @@ app.post("/api/pair/resolve", async (c) => {
 });
 
 /**
- * The iOS Shortcut's endpoint. It makes a new box from one multipart form: each text field or small plain-text file
- * becomes a note, and every other file part a photo or file. It answers with the page to open as plain text, which
- * keeps the Shortcut to two actions, Get Contents of URL and Open URLs. Failures answer the same way with a page that
- * explains them, so the Shortcut never opens raw error text.
+ * The iOS Shortcut's endpoint. Each text field or small plain-text file in the form becomes a note, and every other
+ * file part a photo or file. The Shortcut sends one item per request, because iOS puts only the first of several
+ * items in a form field: the first request makes a box, and each later one sends the previous answer back as `box`
+ * to add to that box. It answers with the page to open as plain text, which the Shortcut opens with Open URLs.
+ * Failures answer the same way with a page that explains them, and a failure sent back as `box` is answered again,
+ * so the Shortcut never opens raw error text and never splits one share across two boxes.
  */
 app.post("/api/share", async (c) => {
   const now = nowSec();
   const ip = getClientIp(c.req.raw);
   const origin = new URL(c.req.url).origin;
+  const errorPage = `${origin}/share?error=`;
   const fail = (message: string) =>
-    c.text(`${origin}/share?error=${encodeURIComponent(message)}`);
-
-  const rl = await consumeRateLimit(
-    c.env.DB,
-    `create:${ip}`,
-    LIMITS.CREATE_PER_MIN,
-    60,
-    now,
-  );
-  if (!rl.allowed) {
-    return fail("Too many boxes created. Wait a minute and try again.");
-  }
+    c.text(`${errorPage}${encodeURIComponent(message)}`);
 
   const form = await c.req.raw.formData().catch(() => null);
   if (!form) return fail("Boxjelly couldn't read what was shared.");
+
+  const previous = form.get("box");
+  const answer = typeof previous === "string" ? previous.trim() : "";
+  if (answer.startsWith(errorPage)) return c.text(answer);
+  const into = answer.startsWith(`${origin}/`)
+    ? (answer.slice(origin.length + 1).match(/^([A-Za-z0-9_-]{22})\?handoff=1$/)?.[1] ?? null)
+    : null;
+
+  // Adding to the box a share just made counts like any upload, so a share of many photos isn't held to the limit
+  // on new boxes.
+  const rl = into
+    ? await consumeRateLimit(c.env.DB, `upload:${ip}`, LIMITS.UPLOAD_PRESIGN_PER_MIN, 60, now)
+    : await consumeRateLimit(c.env.DB, `create:${ip}`, LIMITS.CREATE_PER_MIN, 60, now);
+  if (!rl.allowed) {
+    return fail(
+      into
+        ? "Too many items shared at once. Wait a minute and try again."
+        : "Too many boxes created. Wait a minute and try again.",
+    );
+  }
 
   const notes: { text: string; byteLength: number }[] = [];
   const files: File[] = [];
@@ -1291,7 +1303,8 @@ app.post("/api/share", async (c) => {
     if (!notes.some((n) => n.text === note.text)) notes.push(note);
     return true;
   };
-  for (const value of form.values()) {
+  for (const [key, value] of form.entries()) {
+    if (key === "box") continue;
     if (typeof value === "string") {
       // Text that can't be a note, such as one with HTML in it, is kept as a text file instead.
       if (value.trim() && !addNote(value)) {
@@ -1317,12 +1330,34 @@ app.post("/api/share", async (c) => {
       "Nothing was shared. Share a photo, file, link, or text to Boxjelly.",
     );
   }
-  if (count > LIMITS.MAX_ITEMS_PER_BOX) {
+
+  let existing = 0;
+  if (into) {
+    const loaded = await loadBox(c.env.DB, into, now);
+    if ("error" in loaded) {
+      return fail(
+        loaded.status === 410
+          ? "The box expired while sharing. Share again to start a new one."
+          : "Boxjelly couldn't find the box it was sharing into.",
+      );
+    }
+    if (!(await hasBoxAccess(c, loaded.box, now))) {
+      return fail("That box is locked with a password.");
+    }
+    const countRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM items WHERE box_id = ?1`,
+    )
+      .bind(into)
+      .first<{ cnt: number }>();
+    existing = countRow?.cnt ?? 0;
+  }
+  if (existing + count > LIMITS.MAX_ITEMS_PER_BOX) {
     return fail(
-      `A box holds up to ${LIMITS.MAX_ITEMS_PER_BOX} items, and this share has ${count}.`,
+      `A box holds up to ${LIMITS.MAX_ITEMS_PER_BOX} items, and this share has more than that.`,
     );
   }
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const tooBig = `This share is over the ${LIMITS.MAX_BOX_BYTES / (1024 * 1024)} MB a box holds.`;
   if (totalBytes > LIMITS.MAX_BOX_BYTES) {
     return fail(
       `This share is ${(totalBytes / (1024 * 1024)).toFixed(1)} MB, over the ${LIMITS.MAX_BOX_BYTES / (1024 * 1024)} MB a box holds.`,
@@ -1339,9 +1374,28 @@ app.post("/api/share", async (c) => {
   if ((reserved.meta?.changes ?? 0) === 0) {
     return fail("Boxjelly is full right now. Try again later.");
   }
+  const releaseQuota = () =>
+    c.env.DB.prepare(
+      `UPDATE quota SET reserved_bytes = MAX(0, reserved_bytes - ?1) WHERE id = 1`,
+    )
+      .bind(totalBytes)
+      .run();
 
-  const id = randomBase64Url(16);
-  const expiresAt = now + LIMITS.BOX_TTL_SECONDS;
+  // An existing box takes the bytes now, only if they fit, so two shares into it at once can't overfill it.
+  if (into) {
+    const fits = await c.env.DB.prepare(
+      `UPDATE boxes SET bytes_used = bytes_used + ?1
+       WHERE id = ?2 AND expires_at > ?3 AND bytes_used + bytes_reserved + ?1 <= ?4`,
+    )
+      .bind(totalBytes, into, now, LIMITS.MAX_BOX_BYTES)
+      .run();
+    if ((fits.meta?.changes ?? 0) === 0) {
+      await releaseQuota();
+      return fail(tooBig);
+    }
+  }
+
+  const id = into ?? randomBase64Url(16);
   const stored = files.map((file) => {
     const itemId = randomBase64Url(12);
     const filename = sanitizeFilename(file.name || "file");
@@ -1350,16 +1404,11 @@ app.post("/api/share", async (c) => {
     const kind: "image" | "file" = isSafeInlineImage(mimeType, filename)
       ? "image"
       : "file";
-    return {
-      file,
-      itemId,
-      filename,
-      mimeType,
-      kind,
-      r2Key: `${id}/${itemId}/${filename}`,
-    };
+    return { file, itemId, filename, mimeType, kind, r2Key: `${id}/${itemId}/${filename}` };
   });
   const noteIds = notes.map(() => randomBase64Url(12));
+  // Each insert sees the ones before it in the batch, so items land newest last, notes before files.
+  const nextPosition = `(SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE box_id = ?2)`;
 
   try {
     for (const s of stored) {
@@ -1367,34 +1416,26 @@ app.post("/api/share", async (c) => {
         httpMetadata: { contentType: s.mimeType },
       });
     }
-    // Notes first, then files, in the order they were shared; positions count up from the oldest.
-    let position = 0;
     await c.env.DB.batch([
-      c.env.DB.prepare(
-        `INSERT INTO boxes (id, name, pass_salt, pass_verifier, bytes_used, bytes_reserved, created_at, expires_at)
-         VALUES (?1, ?2, NULL, NULL, ?3, 0, ?4, ?5)`,
-      ).bind(id, generateBoxName(), totalBytes, now, expiresAt),
+      ...(into
+        ? []
+        : [
+            c.env.DB.prepare(
+              `INSERT INTO boxes (id, name, pass_salt, pass_verifier, bytes_used, bytes_reserved, created_at, expires_at)
+               VALUES (?1, ?2, NULL, NULL, ?3, 0, ?4, ?5)`,
+            ).bind(id, generateBoxName(), totalBytes, now, now + LIMITS.BOX_TTL_SECONDS),
+          ]),
       ...notes.map((note, i) =>
         c.env.DB.prepare(
           `INSERT INTO items (id, box_id, kind, body, size_bytes, status, hide_content, created_at, position)
-           VALUES (?1, ?2, 'text', ?3, ?4, 'ready', 0, ?5, ?6)`,
-        ).bind(noteIds[i], id, note.text, note.byteLength, now, ++position),
+           VALUES (?1, ?2, 'text', ?3, ?4, 'ready', 0, ?5, ${nextPosition})`,
+        ).bind(noteIds[i], id, note.text, note.byteLength, now),
       ),
       ...stored.map((s) =>
         c.env.DB.prepare(
           `INSERT INTO items (id, box_id, kind, r2_key, filename, mime_type, size_bytes, status, hide_content, created_at, position)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ready', 0, ?8, ?9)`,
-        ).bind(
-          s.itemId,
-          id,
-          s.kind,
-          s.r2Key,
-          s.filename,
-          s.mimeType,
-          s.file.size,
-          now,
-          ++position,
-        ),
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ready', 0, ?8, ${nextPosition})`,
+        ).bind(s.itemId, id, s.kind, s.r2Key, s.filename, s.mimeType, s.file.size, now),
       ),
       c.env.DB.prepare(
         `UPDATE quota
@@ -1407,11 +1448,14 @@ app.post("/api/share", async (c) => {
     if (stored.length) {
       await c.env.BUCKET.delete(stored.map((s) => s.r2Key)).catch(() => {});
     }
-    await c.env.DB.prepare(
-      `UPDATE quota SET reserved_bytes = MAX(0, reserved_bytes - ?1) WHERE id = 1`,
-    )
-      .bind(totalBytes)
-      .run();
+    await releaseQuota();
+    if (into) {
+      await c.env.DB.prepare(
+        `UPDATE boxes SET bytes_used = MAX(0, bytes_used - ?1) WHERE id = ?2`,
+      )
+        .bind(totalBytes, into)
+        .run();
+    }
     return fail("Boxjelly couldn't save what was shared. Try again.");
   }
 

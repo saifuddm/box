@@ -643,6 +643,48 @@ describe("POST /api/share", () => {
     expect(w.objectSizes.get(`${id}/${items[2].id}/IMG_0042.jpeg`)).toBe(1200);
   });
 
+  it("adds each later item to the box the first one made, as the Shortcut's loop sends them", async () => {
+    const w = setupWorker();
+    const photo = (name: string, size: number) =>
+      new File([new Uint8Array(size)], name, { type: "image/jpeg" });
+    const first = await share(w, [["file", photo("IMG_1.jpeg", 300)], ["box", "new"]]);
+    const second = await share(w, [["file", photo("IMG_2.jpeg", 500)], ["box", first.text]]);
+    const third = await share(w, [["file", photo("IMG_3.jpeg", 700)], ["box", second.text]]);
+
+    expect(second.text).toBe(first.text);
+    expect(third.text).toBe(first.text);
+    const id = first.text.match(/box\.test\/([\w-]{22})\?/)![1];
+    expect(w.sql(`SELECT id FROM boxes`)).toEqual([{ id }]);
+    const items = await w.listItems(id);
+    expect(items.map((i) => (i as { filename?: string }).filename)).toEqual([
+      "IMG_1.jpeg",
+      "IMG_2.jpeg",
+      "IMG_3.jpeg",
+    ]);
+    expect(w.bytesUsed(id)).toBe(1500);
+    expect(w.quotaActive()).toBe(1500);
+  });
+
+  it("passes an earlier failure through instead of starting a second box", async () => {
+    const w = setupWorker();
+    const failed = "http://box.test/share?error=Boxjelly%20is%20full";
+    const res = await share(w, [["file", new File(["x"], "a.pdf")], ["box", failed]]);
+    expect(res.text).toBe(failed);
+    expect(w.sql(`SELECT id FROM boxes`)).toEqual([]);
+  });
+
+  it("won't add past a box's 50 MB through the Shortcut's loop", async () => {
+    const w = setupWorker();
+    const mb = (n: number) => new File([new Uint8Array(n * 1024 * 1024)], `${n}.mov`);
+    const first = await share(w, [["file", mb(30)]]);
+    const second = await share(w, [["file", mb(30)], ["box", first.text]]);
+    expect(decodeURIComponent(second.text)).toContain("over the 50 MB a box holds");
+    const id = first.text.match(/box\.test\/([\w-]{22})\?/)![1];
+    expect(w.bytesUsed(id)).toBe(30 * 1024 * 1024);
+    expect(w.quotaReserved()).toBe(0);
+    expect(w.objectSizes.size).toBe(1);
+  });
+
   it("keeps text a note can't hold as a text file", async () => {
     const w = setupWorker();
     const res = await share(w, [["text", "<b>bold</b>"]]);
