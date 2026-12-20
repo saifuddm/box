@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,6 +26,7 @@ import {
   Loader2,
   Lock,
   Paperclip,
+  PencilLine,
   Plus,
   Smartphone,
   StickyNote,
@@ -73,6 +76,7 @@ const HOUR = 3600e3;
 const MB = 1024 * 1024;
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 const HTML_ERROR = "HTML isn't allowed in notes. Use Markdown instead.";
+const SketchDialog = lazy(() => import("@/components/box/SketchDialog"));
 
 // dnd-kit loads when someone first reaches for a grip, so it stays out of the box page's first download.
 type Sorting = typeof import("@/components/box/SortableList");
@@ -143,6 +147,7 @@ export function BoxView(props: BoxViewProps) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sketching, setSketching] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -586,6 +591,12 @@ export function BoxView(props: BoxViewProps) {
             icon: <Paperclip className="size-4" />,
             run: () => fileInput.current?.click(),
           },
+          {
+            id: "sketch",
+            label: "Draw a sketch",
+            icon: <PencilLine className="size-4" />,
+            run: () => setSketching(true),
+          },
         ]
       : []),
     {
@@ -869,6 +880,24 @@ export function BoxView(props: BoxViewProps) {
                     <Paperclip className="size-4" />
                     {!phone && "Attach"}
                   </button>
+                  <button
+                    type="button"
+                    className={phone ? "btn ic" : "btn"}
+                    aria-label="Draw a sketch"
+                    disabled={busy}
+                    onClick={() => setSketching(true)}
+                  >
+                    <PencilLine className="size-4" />
+                    {!phone && "Sketch"}
+                  </button>
+                  {sketching && (
+                    <Suspense>
+                      <SketchDialog
+                        onSave={(file) => run(() => addFiles([file]))}
+                        onClose={() => setSketching(false)}
+                      />
+                    </Suspense>
+                  )}
                   <input
                     ref={fileInput}
                     type="file"
