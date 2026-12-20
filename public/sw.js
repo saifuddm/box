@@ -4,7 +4,9 @@
 const SHELL = "box-shell-v1";
 const ASSETS = "box-assets-v1";
 const FONTS = "box-fonts-v1";
-const CACHES = [SHELL, ASSETS, FONTS];
+// What another app shared to the installed app, until the /share page sends it (src/lib/share-inbox.ts).
+const SHARE = "box-share-v1";
+const CACHES = [SHELL, ASSETS, FONTS, SHARE];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -58,11 +60,18 @@ async function precacheAssets() {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
   const url = new URL(request.url);
+  if (request.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
+    event.respondWith(receiveShare(request));
+    return;
+  }
+  if (request.method !== "GET") return;
 
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith("/api/")) return;
+    // A link to a file, such as the iOS Shortcut, goes straight to the network: iOS Safari mishandles downloads a
+    // service worker answers, and saving the file as the app shell would replace the home page.
+    if (request.mode === "navigate" && /\.[^/]+$/.test(url.pathname)) return;
     // Every route is the same single-page app, so pages load fresh when online and from the saved shell offline.
     if (request.mode === "navigate") {
       event.respondWith(networkFirst(request, SHELL, "/"));
@@ -81,6 +90,37 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(request, FONTS));
   }
 });
+
+// The Android share sheet posts here (the manifest's share_target). Only the latest share is kept, and the
+// /share page asks which box it goes in.
+async function receiveShare(request) {
+  const form = await request.formData();
+  await caches.delete(SHARE);
+  const cache = await caches.open(SHARE);
+  const field = (name) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const files = form.getAll("files").filter((f) => typeof f !== "string" && f.size > 0);
+  await Promise.all(
+    files.map((file, i) =>
+      cache.put(
+        `/share-inbox/${i}`,
+        new Response(file, {
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+            "X-Filename": encodeURIComponent(file.name || "file"),
+          },
+        }),
+      ),
+    ),
+  );
+  await cache.put(
+    "/share-inbox/meta",
+    Response.json({ title: field("title"), text: field("text"), url: field("url"), files: files.length }),
+  );
+  return Response.redirect(new URL("/share", self.location.origin).href, 303);
+}
 
 async function networkFirst(request, cacheName, key) {
   const cache = await caches.open(cacheName);

@@ -1,15 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import { Rolling } from "@/components/motion/NumberChip";
 import { useSfx } from "@/components/motion/useSfx";
-import { useNow } from "@/lib/box-helpers";
-import { formatCode } from "@/lib/use-open-code";
+import { usePairingCode, type Code } from "@/lib/use-pairing-code";
 
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
-
-type Code = { code: string; expiresAt: number };
 
 /**
  * A QR code of the box link next to a pairing code and its countdown. Asks for the code when it first shows, and
@@ -29,44 +25,13 @@ export function HandoffCard({
   /** Shown as a close button on phones, where the card opens from a button. */
   onClose?: () => void;
 }) {
-  const [code, setCode] = useState<Code | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(true);
-  const now = useNow(1000);
+  const { code, error, busy, left, shown, load } = usePairingCode(
+    requestCode,
+    fresh,
+  );
   const reduce = useReducedMotion();
-
   const { sfx } = useSfx();
 
-  // Only the latest request's answer shows, so a slow first request can't replace a newer code.
-  const latest = useRef(0);
-  const load = useCallback(
-    (force: boolean) => {
-      const n = ++latest.current;
-      setBusy(true);
-      setError(null);
-      requestCode(force)
-        .then(
-          (c) => n === latest.current && setCode(c),
-          (e: unknown) =>
-            n === latest.current &&
-            setError(
-              e instanceof Error ? e.message : "Couldn't get a pairing code.",
-            ),
-        )
-        .finally(() => n === latest.current && setBusy(false));
-    },
-    [requestCode],
-  );
-
-  const shownFresh = useRef(fresh);
-  useEffect(() => {
-    const force = fresh !== shownFresh.current;
-    shownFresh.current = fresh;
-    load(force);
-  }, [fresh, load]);
-
-  const left = code ? Math.max(0, code.expiresAt - now) : 0;
-  const shown = code && left > 0 ? formatCode(code.code) : "···-···";
   const host = window.location.host;
 
   return (

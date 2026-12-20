@@ -5,6 +5,8 @@ export interface RecentBox {
   id: string;
   name: string;
   expiresAt: number;
+  /** When this device last opened it (ms). Lists saved before this was kept don't have it. */
+  openedAt?: number;
 }
 
 /** Boxes opened on this device that haven't expired yet, most recent first. */
@@ -34,7 +36,12 @@ function save(list: RecentBox[]) {
 
 export function rememberBox(box: RecentBox) {
   save([
-    { id: box.id, name: box.name, expiresAt: box.expiresAt },
+    {
+      id: box.id,
+      name: box.name,
+      expiresAt: box.expiresAt,
+      openedAt: Date.now(),
+    },
     ...recentBoxes().filter((b) => b.id !== box.id),
   ]);
 }
