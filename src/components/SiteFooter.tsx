@@ -29,7 +29,7 @@ export function SiteFooter() {
       </Link>
       <a
         className={linkClass}
-        href="https://github.com/saifuddm/box"
+        href="https://github.com/saifuddm/boxjelly"
         target="_blank"
         rel="noreferrer"
       >

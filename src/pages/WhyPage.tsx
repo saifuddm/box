@@ -32,11 +32,11 @@ export default function WhyPage() {
       </div>
       <a
         className="btn justify-self-start"
-        href="https://github.com/saifuddm/box"
+        href="https://github.com/saifuddm/boxjelly"
         target="_blank"
         rel="noreferrer"
       >
-        saifuddm/box on GitHub
+        saifuddm/boxjelly on GitHub
       </a>
     </TextPage>
   );

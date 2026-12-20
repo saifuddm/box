@@ -4,7 +4,7 @@ Thanks for helping. Box is a small project, so the process is light.
 
 ## Before you start
 
-For a bug, open an [issue](https://github.com/saifuddm/box/issues/new/choose) with steps to reproduce it. For a new feature or a large change, open an issue first so we can agree on the approach before you write code. Small fixes such as typos can go straight to a pull request.
+For a bug, open an [issue](https://github.com/saifuddm/boxjelly/issues/new/choose) with steps to reproduce it. For a new feature or a large change, open an issue first so we can agree on the approach before you write code. Small fixes such as typos can go straight to a pull request.
 
 Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 

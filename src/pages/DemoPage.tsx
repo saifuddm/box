@@ -27,7 +27,7 @@ This is a **demo box** that lives only in this browser tab. Nothing you add here
 Boxes use unguessable 128-bit links and are **never listed or searchable**.
 
 A real box shows a QR code and a 6-character pairing code. Scan the QR code, or type the code on the home page of your other device.`,
-  `https://github.com/saifuddm/box`,
+  `https://github.com/saifuddm/boxjelly`,
 ];
 
 function demoItem(

@@ -4,7 +4,7 @@ Box stores other people's data, so security reports are a priority.
 
 ## Reporting a vulnerability
 
-**Do not open a public issue.** Report it privately through [GitHub security advisories](https://github.com/saifuddm/box/security/advisories/new).
+**Do not open a public issue.** Report it privately through [GitHub security advisories](https://github.com/saifuddm/boxjelly/security/advisories/new).
 
 Include what you found, how to reproduce it, and what an attacker could do with it. You should hear back within a week. Once a fix ships, the advisory will be published with credit to you unless you prefer to stay anonymous.
 

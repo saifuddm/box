@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saifuddm/box/actions/workflows/deploy.yml"><img alt="Build" src="https://github.com/saifuddm/box/actions/workflows/deploy.yml/badge.svg" /></a>
-  <a href="https://github.com/saifuddm/box/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/saifuddm/box" /></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/saifuddm/box" /></a>
+  <a href="https://github.com/saifuddm/boxjelly/actions/workflows/deploy.yml"><img alt="Build" src="https://github.com/saifuddm/boxjelly/actions/workflows/deploy.yml/badge.svg" /></a>
+  <a href="https://github.com/saifuddm/boxjelly/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/saifuddm/boxjelly" /></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/saifuddm/boxjelly" /></a>
 </p>
 
 <p align="center">
@@ -105,8 +105,8 @@ Sessions use opaque `HttpOnly`, `SameSite=Lax` cookies stored as SHA-256 hashes 
 You need Node.js 24 or newer. Wrangler emulates D1 and R2 locally, so you do not need a Cloudflare account.
 
 ```bash
-git clone https://github.com/saifuddm/box.git
-cd box
+git clone https://github.com/saifuddm/boxjelly.git
+cd boxjelly
 npm install
 cp .dev.vars.example .dev.vars
 npm run db:migrate:local
@@ -167,7 +167,7 @@ The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull re
 
 ## Releases
 
-Releases follow [semantic versioning](https://semver.org). Pushing a `v*` tag runs the full check suite and publishes a [GitHub release](https://github.com/saifuddm/box/releases) with generated notes. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for the steps.
+Releases follow [semantic versioning](https://semver.org). Pushing a `v*` tag runs the full check suite and publishes a [GitHub release](https://github.com/saifuddm/boxjelly/releases) with generated notes. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for the steps.
 
 ## Contributing
 

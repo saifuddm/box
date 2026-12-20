@@ -19,7 +19,7 @@
     "react"
   ],
   "homepage": "https://box.saifuddm.work",
-  "bugs": "https://github.com/saifuddm/box/issues",
+  "bugs": "https://github.com/saifuddm/boxjelly/issues",
   "license": "MIT",
   "author": "Murtaza Saifuddin",
   "engines": {
@@ -97,6 +97,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/saifuddm/box.git"
+    "url": "https://github.com/saifuddm/boxjelly.git"
   }
 }
