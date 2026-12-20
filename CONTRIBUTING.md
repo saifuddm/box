@@ -1,6 +1,6 @@
-# Contributing to Box
+# Contributing to Boxjelly
 
-Thanks for helping. Box is a small project, so the process is light.
+Thanks for helping. Boxjelly is a small project, so the process is light.
 
 ## Before you start
 
