@@ -1,16 +1,15 @@
 <p align="center">
-  <img src="public/box.svg" alt="Box logo" width="96" height="96" />
-</p>
-
-<h1 align="center">Box</h1>
-
-<p align="center">
-  Short-lived, no-account boxes for moving notes, links, images, and files between devices.
+  <a href="https://box.saifuddm.work">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.png" />
+      <img src="docs/media/banner-light.png" alt="Boxjelly: drop it in, open it anywhere, gone in 24 hours. No account, QR or 6-character code, optional password, self-host free on Cloudflare." width="900" />
+    </picture>
+  </a>
 </p>
 
 <p align="center">
   <a href="https://box.saifuddm.work"><strong>Try it live</strong></a> ·
-  <a href="https://box.saifuddm.work/demo">Demo</a> ·
+  <a href="https://box.saifuddm.work/demo">See the demo</a> ·
   <a href="#self-hosting">Self-host</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -27,17 +26,32 @@
 
 ---
 
-Box is for the moments when you need to get something from your phone to a library computer, or share a grocery list with family, without signing in to anything. Create a box, drop things in, open it on another device with a link, QR code, or 6-character pairing code, and it deletes itself after 24 hours.
+Boxjelly moves things between your devices without an account. Make a box, drop in notes, links, photos, or files, and open it on your phone or any computer with a link, a QR code, or a 6-character code. Like its namesake, it drifts off on its own: every box deletes itself after 24 hours.
+
+## Good for
+
+- Getting a PDF from your phone onto a library or hotel computer.
+- Sharing a grocery list with family for the afternoon.
+- Handing a file to a coworker without email or a shared drive.
 
 ## Features
 
-- **Notes and links** in Markdown, with one-click copy to the clipboard.
-- **Images and files** up to 50 MB and 25 items per box, uploaded straight from the browser to object storage.
-- **Optional passwords**, stretched in the browser with PBKDF2-SHA256 (600,000 iterations) and peppered again on the server. The server never sees the raw password.
-- **Unlisted by default.** Boxes live at 128-bit random URLs. There is no public search; open a box on another device with its QR code or a pairing code that expires in 10 minutes.
-- **Automatic 24-hour expiry**, plus manual deletion and an hourly cleanup job.
-- **Free-tier friendly.** A hard 5 GB global storage ceiling keeps a deployment inside Cloudflare's free R2 allowance.
-- Light and dark themes (Catppuccin Latte and Macchiato), a ⌘K command menu, sounds you can turn on, and a static `/demo` sandbox.
+<table>
+  <tr>
+    <td width="50%"><strong>Notes and links</strong><br />Markdown with checklists, a format bar, and one-click copy to the clipboard.</td>
+    <td width="50%"><strong>Photos, files, and sketches</strong><br />Up to 50 MB each and 25 items per box, uploaded straight from the browser to object storage.</td>
+  </tr>
+  <tr>
+    <td><strong>Open it anywhere</strong><br />Scan the QR code or type a 6-character pairing code that expires in 10 minutes.</td>
+    <td><strong>Private by default</strong><br />Boxes live at unlisted 128-bit random URLs. Optional passwords are stretched in the browser with PBKDF2-SHA256 (600,000 iterations) and peppered again on the server, which never sees the raw password.</td>
+  </tr>
+  <tr>
+    <td><strong>Gone in 24 hours</strong><br />Boxes expire on their own, backed by an hourly cleanup job, or delete one any time.</td>
+    <td><strong>Free to self-host</strong><br />One Cloudflare Worker. A hard 5 GB storage ceiling keeps it inside Cloudflare's free R2 allowance.</td>
+  </tr>
+</table>
+
+Plus light and dark themes (Catppuccin Latte and Macchiato), a ⌘K command menu, optional sounds, installing to your home screen, and a static `/demo` sandbox.
 
 ## Screenshots
 
@@ -48,7 +62,7 @@ Screenshots follow your GitHub theme.
     <td width="33%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/home-dark.png" />
-        <img src="docs/media/home-light.png" alt="Box home page" />
+        <img src="docs/media/home-light.png" alt="Boxjelly home page" />
       </picture>
     </td>
     <td width="33%">
@@ -73,7 +87,7 @@ Screenshots follow your GitHub theme.
 
 ## How it works
 
-Box is one Cloudflare Worker that serves both the API and the web app.
+Boxjelly is one Cloudflare Worker that serves both the API and the web app.
 
 | Part | Technology |
 | --- | --- |
@@ -84,7 +98,7 @@ Box is one Cloudflare Worker that serves both the API and the web app.
 
 Uploads follow three steps: the browser **reserves** space through the API, **PUTs** the file directly to R2 with a short-lived presigned URL, then **commits** the item. The Worker never streams file bytes in production, and the reservation step enforces per-box and global quotas before any upload starts.
 
-Sessions use opaque `HttpOnly`, `SameSite=Lax` cookies stored as SHA-256 hashes in D1. Box creation, uploads, password attempts, and pairing-code lookups are rate limited. See [`worker/types.ts`](worker/types.ts) for every limit.
+Sessions use opaque `HttpOnly`, `SameSite=Lax` cookies stored as SHA-256 hashes in D1. Creating boxes, uploads, password attempts, and pairing-code lookups are rate limited. See [`worker/types.ts`](worker/types.ts) for every limit.
 
 ## Local development
 
@@ -118,7 +132,7 @@ When `R2_ACCOUNT_ID` is unset, uploads and downloads go through short-lived HMAC
 
 ## Self-hosting
 
-Box runs on Cloudflare's free tier. R2 requires a payment method on file, but the 5 GB ceiling keeps usage well under the free 10 GB-month allowance.
+Boxjelly runs on Cloudflare's free tier. R2 requires a payment method on file, but the 5 GB ceiling keeps usage well under the free 10 GB-month allowance.
 
 1. Create the database and bucket:
 

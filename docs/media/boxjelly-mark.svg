@@ -1,0 +1,28 @@
+<svg viewBox="219.68 38.68 738.64 1250.64" xmlns="http://www.w3.org/2000/svg" width="738.64" height="1250.64">
+  <title>Boxjelly</title>
+  <g id="bell">
+    <path fill="#c6a0f6" d="M544 98Q589 73 634 98L835 211Q899 248 835 285L632 400Q589 424 546 400L342 285Q278 248 342 211Z" />
+    <path fill="#8839ef" d="M333 304L539 422Q579 445 579 491V694Q579 765 518 732L310 612Q266 587 266 540V359Q266 276 333 304Z" />
+    <path fill="#6b2bd1" d="M845 304L639 422Q599 445 599 491V694Q599 765 660 732L868 612Q912 587 912 540V359Q912 276 845 304Z" />
+  </g>
+  <g id="tentacles" fill="none" stroke="#8839ef" stroke-width="66" stroke-linecap="round">
+    <path d="M397 707C407 759 322 789 322 847S391 928 363 1001" />
+    <path d="M529 784C539 830 470 853 475 899S538 963 516 1016" />
+    <path d="M646 784C635 830 705 853 699 899S637 963 658 1016" />
+    <path d="M779 707C769 759 854 789 854 847S785 928 813 1001" />
+  </g>
+  <g id="dissolving-dots" fill="#8839ef">
+    <circle cx="344" cy="1076" r="34" />
+    <circle cx="344" cy="1154" r="24" />
+    <circle cx="344" cy="1216" r="16" />
+    <circle cx="501" cy="1091" r="34" />
+    <circle cx="501" cy="1166" r="24" />
+    <circle cx="501" cy="1227" r="16" />
+    <circle cx="665" cy="1088" r="34" />
+    <circle cx="665" cy="1163" r="24" />
+    <circle cx="665" cy="1224" r="16" />
+    <circle cx="825" cy="1076" r="34" />
+    <circle cx="825" cy="1154" r="24" />
+    <circle cx="825" cy="1216" r="16" />
+  </g>
+</svg>
