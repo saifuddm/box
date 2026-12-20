@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Box",
-  "short_name": "Box",
-  "description": "Create short lived boxes to pass information between devices.",
+  "name": "Boxjelly",
+  "short_name": "Boxjelly",
+  "description": "Drop notes, links, photos, and files into a box and open it on any device. No account, gone in 24 hours.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

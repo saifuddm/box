@@ -16,7 +16,7 @@ export function pairingErrorMessage(err: unknown, code: string): string {
       return "Too many tries. Wait 15 minutes, then try again.";
     if (err.status === 400) return "Enter all 6 characters of the code.";
   }
-  return "Couldn't reach Box. Check your connection and try again.";
+  return "Couldn't reach Boxjelly. Check your connection and try again.";
 }
 
 /** Resolves a pairing code for CodeInput and opens its box once the cells have turned green.

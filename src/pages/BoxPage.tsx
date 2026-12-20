@@ -115,7 +115,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
           setLoadError(err.message);
         } else {
           setLoadError(
-            "Couldn't reach Box. Check your connection and try again.",
+            "Couldn't reach Boxjelly. Check your connection and try again.",
           );
         }
         setLoadState("error");

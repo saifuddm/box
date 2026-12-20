@@ -41,13 +41,12 @@
   --blue: #1e66f5;
   --lavender: #7287fd;
 
-  /* Redesign tokens (docs/design): card surfaces, hairlines, secondary text, chips, the logo tile */
+  /* Redesign tokens (docs/design): card surfaces, hairlines, secondary text, chips */
   --surface: #ffffff;
   --line: #dce0e8;
   --line2: #bcc0cc;
   --sub: #6c6f85;
   --chip: #e6e9ef;
-  --tile: #c6a0f6;
 
   --radius: 0.625rem;
 
@@ -118,7 +117,6 @@
   --color-line2: var(--line2);
   --color-sub: var(--sub);
   --color-chip: var(--chip);
-  --color-tile: var(--tile);
   --color-subtext1: var(--subtext1);
   --color-subtext0: var(--subtext0);
   --color-overlay2: var(--overlay2);
@@ -245,7 +243,6 @@ body {
   --line2: #5b6078;
   --sub: #a5adcb;
   --chip: #363a4f;
-  --tile: #c6a0f6;
 
   /* shadcn/ui colors mapped to Catppuccin Macchiato */
   --background: var(--base);
@@ -629,8 +626,7 @@ body {
     width: 32px;
     height: 32px;
     border-radius: 9px;
-    background: var(--tile);
-    color: #24273a;
+    color: var(--mauve);
     display: grid;
     place-items: center;
     flex: none;

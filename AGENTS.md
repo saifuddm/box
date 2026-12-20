@@ -4,7 +4,7 @@ This file provides guidance when working with code in this repository.
 
 ## Project Snapshot
 
-Box is an ephemeral, no-account storage app for notes, links, images, and files across devices. Boxes stay unlisted with 128-bit random IDs, optional browser-stretched passwords, temporary 6-character pairing codes, and 24-hour auto-expiry.
+Boxjelly (formerly Box) is an ephemeral, no-account storage app for notes, links, images, and files across devices. Boxes stay unlisted with 128-bit random IDs, optional browser-stretched passwords, temporary 6-character pairing codes, and 24-hour auto-expiry.
 
 ## Stack
 

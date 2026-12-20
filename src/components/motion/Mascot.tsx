@@ -163,7 +163,7 @@ export default function Mascot({
         ? {
             role: "button",
             tabIndex: 0,
-            "aria-label": "Poke the Box mascot",
+            "aria-label": "Poke the Boxjelly mascot",
             onClick: poke,
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.key === "Enter" || e.key === " ") {

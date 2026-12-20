@@ -6,7 +6,7 @@ import type { BoxItem } from "@/lib/api";
 import { inOrder } from "@/lib/box-helpers";
 
 const NOTES = [
-  `# Welcome to Box!
+  `# Welcome to Boxjelly!
 This is a **demo box** that lives only in this browser tab. Nothing you add here is uploaded.
 
 - Share Markdown notes and links

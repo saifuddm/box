@@ -1,9 +1,11 @@
 import boxSvg from "../../public/box.svg?raw";
 
-/** The Box icon's single path, read from public/box.svg so the icon never drifts from the favicon. */
-const BOX_PATH = boxSvg.match(/ d="([^"]+)"/)![1];
+/** The Boxjelly mark's paths, read from public/box.svg so the icon never drifts from the favicon. */
+const PARTS = [...boxSvg.matchAll(/<path id="([^"]+)" fill="([^"]+)" d="([^"]+)"/g)].map(
+  ([, id, fill, d]) => ({ id, fill, d }),
+);
 
-/** Box's icon as an inline SVG that takes the surrounding text color. */
+/** The Boxjelly mark, in its own colors, as an inline SVG. */
 export function BoxIcon({
   size = 24,
   className,
@@ -13,14 +15,16 @@ export function BoxIcon({
 }) {
   return (
     <svg
-      viewBox="0 0 1024 1024"
+      // Cropped to the mark, which spans y 134 to 912 of box.svg's 1024px square, so it fills its tile.
+      viewBox="112 123 800 800"
       width={size}
       height={size}
       className={className}
-      fill="currentColor"
       aria-hidden="true"
     >
-      <path d={BOX_PATH} fillRule="evenodd" />
+      {PARTS.map(({ id, fill, d }) => (
+        <path key={id} fill={fill} d={d} />
+      ))}
     </svg>
   );
 }

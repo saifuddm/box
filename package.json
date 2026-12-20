@@ -37,6 +37,7 @@
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "icons": "python3 scripts/gen_icons.py",
     "splash": "python3 scripts/gen_splash.py",
     "lottie": "python3 scripts/gen_lottie.py public/box.svg src/assets/lottie",
     "sounds": "python3 scripts/gen_sounds.py /tmp/box-sounds.wav && ffmpeg -loglevel error -y -i /tmp/box-sounds.wav -ac 1 -b:a 96k src/assets/sounds/box-sounds.mp3"

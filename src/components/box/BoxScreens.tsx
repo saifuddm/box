@@ -127,7 +127,7 @@ export function NotFoundScreen() {
   return (
     <Screen back={false}>
       <span className="tile size-16 rounded-2xl">
-        <BoxIcon size={44} />
+        <BoxIcon size={64} />
       </span>
       <h1 className={title}>There's no box at this link</h1>
       <p className={lead}>
@@ -247,7 +247,7 @@ export function LockedScreen({
             {ok ? (
               <LazyMascot mood="added" size={64} follow={false} />
             ) : (
-              <span className="tile size-16 rounded-2xl text-text">
+              <span className="tile size-16 rounded-2xl">
                 <Lock className="size-7" />
               </span>
             )}

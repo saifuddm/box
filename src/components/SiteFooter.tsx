@@ -6,7 +6,7 @@ export function SiteFooter() {
   return (
     <footer className="flex flex-wrap items-center gap-3.5 border-t border-line pt-5 text-[13px] text-sub">
       <span>
-        Box is open source. Made by{" "}
+        Boxjelly is open source. Made by{" "}
         <a
           className={linkClass}
           href="https://sunken-ships.com"

@@ -42,7 +42,7 @@ export default function OpenCodePage() {
     if (!target) {
       rejected.current.add(text);
       setScanError(
-        "That QR code isn't a Box link. Scan the code on a Box page.",
+        "That QR code isn't a Boxjelly link. Scan the code on a Boxjelly page.",
       );
       return false;
     }

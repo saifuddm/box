@@ -87,7 +87,7 @@ function generatePassword() {
 }
 
 function buildPasswordContent(password: string) {
-  return `Box password: ${password}`;
+  return `Boxjelly password: ${password}`;
 }
 
 export { buildPasswordContent, generateBoxName, generatePassword };

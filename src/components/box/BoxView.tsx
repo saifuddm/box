@@ -1121,7 +1121,7 @@ function EmptyState({ files }: { files: boolean }) {
   return (
     <div className="rounded-2xl border-[1.5px] border-dashed border-line2 p-[22px] text-sub">
       <span className="tile size-11 rounded-xl">
-        <BoxIcon size={30} />
+        <BoxIcon size={44} />
       </span>
       <div className="mt-2.5 text-[15px] font-semibold text-text">
         This box is empty

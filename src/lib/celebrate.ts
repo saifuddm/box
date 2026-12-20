@@ -1,7 +1,8 @@
 import boxSvg from "../../public/box.svg?raw";
 
 const STORAGE_KEY = "box-celebrated";
-const BOX_PATH = boxSvg.match(/ d="([^"]+)"/)![1];
+/** Every part of the Boxjelly mark as one path, for a confetti shape in a single color. */
+const BOX_PATH = [...boxSvg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(" ");
 
 function celebrated(): string[] {
   try {

@@ -1,10 +1,11 @@
-"""Generate Box mascot Lottie files from public/box.svg's own vector paths.
+"""Generate Boxjelly mascot Lottie files from public/box.svg's own vector paths and colors.
 
 Usage (needs `pip install lottie`): npm run lottie
   = python3 scripts/gen_lottie.py public/box.svg src/assets/lottie
 
 Shape morphing: tentacles wave by morphing their outlines between wave phases,
-the lid morphs into a check mark and back, and expired tentacles wilt.
+the lid morphs into a check mark and back, and expired tentacles wilt. Each tentacle's
+trail of dots rides along with it.
 """
 import json, math, re, sys
 from lottie import objects, NVector, Color
@@ -13,11 +14,29 @@ from lottie.parsers.svg.importer import PathDParser
 
 SVG = open(sys.argv[1]).read()
 OUT = sys.argv[2]
-p = PathDParser(re.search(r' d="([^"]+)"', SVG).group(1))
-p.parse()
-assert len(p.paths) == 7, len(p.paths)
-LID, LEFT, RIGHT, T1, T4, T2, T3 = p.paths
-TENTACLES = [(T1, (318, 548)), (T2, (431, 614)), (T3, (573, 620)), (T4, (690, 552))]
+PARTS = {}
+for pid, fill, d in re.findall(r'<path id="([^"]+)" fill="([^"]+)" d="([^"]+)"', SVG):
+    p = PathDParser(d)
+    p.parse()
+    PARTS[pid] = (p.paths[0], fill)
+LID, LEFT, RIGHT = (PARTS[k][0] for k in ("lid", "left", "right"))
+LID_COLOR, LEFT_COLOR, RIGHT_COLOR, TENTACLE_COLOR = (PARTS[k][1] for k in ("lid", "left", "right", "tentacle1"))
+
+
+def top_centre(b):
+    xs = [v[0] for v in b.vertices]
+    return ((min(xs) + max(xs)) / 2, min(v[1] for v in b.vertices))
+
+
+def centre_x(b):
+    return sum(v[0] for v in b.vertices) / len(b.vertices)
+
+
+TENTS = [PARTS[f"tentacle{i}"][0] for i in range(1, 5)]
+DOTS = [PARTS[k][0] for k in PARTS if k.startswith("dot")]
+# Each dot hangs under the tentacle nearest to it, and moves with that tentacle's layer.
+TRAILS = [[d for d in DOTS if min(TENTS, key=lambda t: abs(centre_x(t) - centre_x(d))) is t] for t in TENTS]
+TENTACLES = [(t, top_centre(t)) for t in TENTS]
 
 FPS = 60
 E = easing.Sigmoid
@@ -151,18 +170,20 @@ def anim(frames):
     return a
 
 
-def layer(a, beziers, color, anchor=(512, 512), name=""):
-    """Add a shape layer below the existing ones (first layer renders on top)."""
+def layer(a, beziers, color, anchor=(512, 512), name="", extra=()):
+    """Add a shape layer below the existing ones (first layer renders on top).
+    extra: more (beziers, color) groups that share the layer's transform."""
     l = objects.ShapeLayer()
     l.name = name
     l.in_point = 0
     l.out_point = a.out_point
     l.index = len(a.layers) + 1
-    g = objects.Group()
-    for b in beziers:
-        g.add_shape(objects.Path(b))
-    g.add_shape(objects.Fill(hexc(color)))
-    l.add_shape(g)
+    for bs, c in [(beziers, color), *extra]:
+        g = objects.Group()
+        for b in bs:
+            g.add_shape(objects.Path(b))
+        g.add_shape(objects.Fill(hexc(c)))
+        l.add_shape(g)
     l.transform.anchor_point.value = NVector(*anchor)
     l.transform.position.value = NVector(*anchor)
     a.layers.append(l)
@@ -196,16 +217,16 @@ def wave_loop(t, b, top, n, cycles=1, amp=14, offset=0.0, steps=8):
     morph(t, [(round(n * s / total), wave(b, top, offset + 2 * math.pi * s / steps, amp)) for s in range(total + 1)])
 
 
-def mascot(a, color, card_color=None, lid_shape=LID):
-    lid = layer(a, [lid_shape], color, (302, 250), "lid")
-    faces = layer(a, [LEFT, RIGHT], color, (512, 450), "faces")
+def mascot(a, card_color=None, lid_shape=LID):
+    lid = layer(a, [lid_shape], LID_COLOR, (313, 246), "lid")
+    faces = layer(a, [LEFT], LEFT_COLOR, (512, 420), "faces", extra=[([RIGHT], RIGHT_COLOR)])
     card = None
     if card_color:
         card = layer(a, [], card_color, (512, 160), "card")
         rect = objects.Rect(NVector(512, 160), NVector(116, 136))
         rect.rounded.value = 20
         card.shapes[0].insert_shape(0, rect)
-    tents = [layer(a, [b], color, anc, f"tentacle{i}") for i, (b, anc) in enumerate(TENTACLES)]
+    tents = [layer(a, [b, *trail], TENTACLE_COLOR, anc, f"tentacle{i}") for i, ((b, anc), trail) in enumerate(zip(TENTACLES, TRAILS))]
     return lid, faces, card, tents
 
 
@@ -226,11 +247,11 @@ def save(a, name):
         json.dump(rnd(a.to_dict()), f, separators=(",", ":"))
 
 
-for theme, color, card, green in [("light", "#8839ef", "#fe640b", "#40a02b"), ("dark", "#c6a0f6", "#f5a97f", "#a6da95")]:
+for theme, card, green in [("light", "#fe640b", "#40a02b"), ("dark", "#f5a97f", "#a6da95")]:
     # 1. Idle float: 3 s loop. The box bobs and the tentacles wave by morphing, each a little behind the last.
     n = 180
     a = anim(n)
-    lid, faces, _, tents = mascot(a, color)
+    lid, faces, _, tents = mascot(a)
     for l in (lid, faces, *tents):
         base = l.transform.anchor_point.value
         keys(l.transform.position, [(0, (0, 0)), (n // 2, (0, -22)), (n, (0, 0))], base)
@@ -242,9 +263,9 @@ for theme, color, card, green in [("light", "#8839ef", "#fe640b", "#40a02b"), ("
     # 2. Item drops in: lid opens, a card falls inside, lid shuts, tentacles ripple. 1.5 s, once.
     n = 90
     a = anim(n)
-    lid, faces, cardl, tents = mascot(a, color, card)
+    lid, faces, cardl, tents = mascot(a, card)
     keys(lid.transform.rotation, [(0, 0), (16, -28), (46, -28), (58, 4), (66, 0)])
-    keys(lid.transform.position, [(0, (0, 0)), (16, (-10, -40)), (46, (-10, -40)), (58, (0, 0))], (302, 250))
+    keys(lid.transform.position, [(0, (0, 0)), (16, (-10, -40)), (46, (-10, -40)), (58, (0, 0))], (313, 246))
     keys(cardl.transform.position, [(0, (0, -260)), (14, (0, -260)), (40, (0, 200))], (512, 160))
     keys(cardl.transform.opacity, [(0, 0), (14, 0), (18, 100), (40, 100), (41, 0)])
     keys(cardl.transform.rotation, [(14, -12), (40, 6)])
@@ -258,11 +279,11 @@ for theme, color, card, green in [("light", "#8839ef", "#fe640b", "#40a02b"), ("
     # 3. Added: the lid morphs into a check mark (and turns green), holds, then morphs back. 2 s, once.
     n = 120
     a = anim(n)
-    lid, faces, _, tents = mascot(a, color, lid_shape=LID_MORPH)
+    lid, faces, _, tents = mascot(a, lid_shape=LID_MORPH)
     lid.transform.anchor_point.value = lid.transform.position.value = NVector(cx, cy)
     morph(lid, [(0, LID_MORPH), (10, LID_MORPH), (34, CHECK_MORPH), (82, CHECK_MORPH), (106, LID_MORPH)])
     fc = fill_of(lid)
-    for f, c in hue_steps(color, green, 12, 30) + hue_steps(green, color, 86, 106):
+    for f, c in hue_steps(LID_COLOR, green, 12, 30) + hue_steps(green, LID_COLOR, 86, 106):
         fc.add_keyframe(f, c, easing.Linear())
     keys(lid.transform.position, [(0, (0, 0)), (10, (0, 0)), (34, (0, 190)), (82, (0, 190)), (106, (0, 0))], (cx, cy))
     keys(lid.transform.scale, [(10, NVector(100, 100)), (28, NVector(140, 140)), (38, NVector(128, 128)), (82, NVector(128, 128)), (106, NVector(100, 100))])
@@ -275,7 +296,7 @@ for theme, color, card, green in [("light", "#8839ef", "#fe640b", "#40a02b"), ("
     # 4. Expired: the box drifts up and fades; the tentacles wilt into thin limp strands. 2 s, holds.
     n = 120
     a = anim(n)
-    lid, faces, _, tents = mascot(a, color)
+    lid, faces, _, tents = mascot(a)
     for l in [lid, faces, *tents]:
         base = l.transform.anchor_point.value
         keys(l.transform.position, [(0, (0, 0)), (20, (0, 16)), (n, (0, -70))], base)
@@ -288,8 +309,8 @@ for theme, color, card, green in [("light", "#8839ef", "#fe640b", "#40a02b"), ("
     # 5. Loading: tentacles wave twice per second, lid bobs. 1 s loop.
     n = 60
     a = anim(n)
-    lid, faces, _, tents = mascot(a, color)
-    keys(lid.transform.position, [(0, (0, 0)), (30, (0, -12)), (n, (0, 0))], (302, 250))
+    lid, faces, _, tents = mascot(a)
+    keys(lid.transform.position, [(0, (0, 0)), (30, (0, -12)), (n, (0, 0))], (313, 246))
     for i, (t, (b, top)) in enumerate(zip(tents, TENTACLES)):
         wave_loop(t, b, top, n, cycles=1, amp=20, offset=i * 1.4, steps=6)
     save(a, f"loading-{theme}")

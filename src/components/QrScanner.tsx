@@ -121,7 +121,7 @@ export function QrScanner({
       .catch((e: unknown) => {
         stop(
           e instanceof DOMException && e.name === "NotAllowedError"
-            ? "Box can't use the camera. Allow camera access in your browser, or type the code instead."
+            ? "Boxjelly can't use the camera. Allow camera access in your browser, or type the code instead."
             : "No camera is available. Type the code instead.",
         );
       });

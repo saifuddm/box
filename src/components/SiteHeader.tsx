@@ -35,9 +35,9 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
         className="flex items-center gap-2.5 rounded-lg text-[17px] font-semibold text-text no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mauve"
       >
         <span className="tile">
-          <BoxIcon size={24} />
+          <BoxIcon size={32} />
         </span>
-        Box
+        Boxjelly
       </Link>
       <span className="flex-1" />
       {children}
