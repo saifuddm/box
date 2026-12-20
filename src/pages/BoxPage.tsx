@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { BoxView } from "@/components/box/BoxView";
+import { PullToRefresh } from "@/components/motion/PullToRefresh";
 import {
   ErrorScreen,
   ExpiredScreen,
@@ -278,6 +279,29 @@ function BoxRoute({ boxId }: { boxId: string }) {
     enqueue(load).catch(() => {});
   }, [boxId, enqueue]);
 
+  // Pull to refresh: fold in what other devices added, changed, or deleted, after this page's queued changes, and
+  // without undoing note saves still on their way.
+  const refresh = useCallback(async () => {
+    try {
+      const detail = await enqueue(() => getBox(boxId));
+      const keep = new Map(saving.current);
+      setBox(detail);
+      setItems((prev) => mergeSnapshot(detail.items, prev, keep));
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 410 || err.status === 404)
+      ) {
+        forgetBox(boxId);
+        setLoadState(err.status === 410 ? "expired" : "not-found");
+        return;
+      }
+      toast.error(
+        err instanceof Error ? err.message : "Couldn't refresh the box.",
+      );
+    }
+  }, [boxId, enqueue]);
+
   const editText = useCallback(
     (itemId: string, body: string) => {
       changes.current++;
@@ -459,30 +483,32 @@ function BoxRoute({ boxId }: { boxId: string }) {
   if (!box) return null;
 
   return (
-    <BoxView
-      name={box.name}
-      passwordProtected={box.passwordProtected}
-      expiresAt={box.expiresAt}
-      // The Worker counts uploads toward storage, not notes, so this matches its total for the items shown.
-      bytesUsed={items.reduce(
-        (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
-        0,
-      )}
-      maxBytes={box.maxBytes}
-      maxItems={box.maxItems}
-      items={items}
-      shareUrl={`${window.location.origin}/${box.id}`}
-      boxId={box.id}
-      previews={previews}
-      addText={addText}
-      addFiles={addFiles}
-      replaceFile={replaceFile}
-      editText={editText}
-      deleteItem={removeItem}
-      reorder={reorder}
-      requestCode={requestCode}
-      deleteBox={removeBox}
-      onExpire={onExpire}
-    />
+    <PullToRefresh onRefresh={refresh}>
+      <BoxView
+        name={box.name}
+        passwordProtected={box.passwordProtected}
+        expiresAt={box.expiresAt}
+        // The Worker counts uploads toward storage, not notes, so this matches its total for the items shown.
+        bytesUsed={items.reduce(
+          (s, i) => s + (i.kind === "text" ? 0 : i.sizeBytes),
+          0,
+        )}
+        maxBytes={box.maxBytes}
+        maxItems={box.maxItems}
+        items={items}
+        shareUrl={`${window.location.origin}/${box.id}`}
+        boxId={box.id}
+        previews={previews}
+        addText={addText}
+        addFiles={addFiles}
+        replaceFile={replaceFile}
+        editText={editText}
+        deleteItem={removeItem}
+        reorder={reorder}
+        requestCode={requestCode}
+        deleteBox={removeBox}
+        onExpire={onExpire}
+      />
+    </PullToRefresh>
   );
 }

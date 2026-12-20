@@ -191,8 +191,8 @@ export function BoxView(props: BoxViewProps) {
   const { sfx, buzz } = useSfx();
   const { resolvedTheme } = useTheme();
   const { openMenu } = useCommands();
-  // While this view is mounted, items only increase through adds made here (a reload remounts it), so each
-  // increase gets a pop, and going from none to some gets the first-item celebration. This follows what was
+  // While this view is mounted, items only increase through adds made here or ones a pull to refresh brings in, so
+  // each increase gets a pop, and going from none to some gets the first-item celebration. This follows what was
   // actually added, even when part of a batch failed.
   const itemCount = useRef(items.length);
   useEffect(() => {
