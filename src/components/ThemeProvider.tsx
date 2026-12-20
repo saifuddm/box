@@ -50,7 +50,29 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", resolvedTheme === "dark");
+    // The status bar of the installed app and Safari's toolbar take this color, so they match the page.
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute(
+        "content",
+        resolvedTheme === "dark" ? "#24273a" : "#eff1f5",
+      );
   }, [resolvedTheme]);
+
+  // iOS saves the launch screen when Box is added to the home screen, picking light or dark by the system
+  // appearance. With a theme picked in Box, offer only that theme's images, so the launch screen matches it.
+  useEffect(() => {
+    for (const link of document.querySelectorAll<HTMLLinkElement>(
+      'link[rel="apple-touch-startup-image"]',
+    )) {
+      link.dataset.media ??= link.media;
+      const media = link.dataset.media;
+      if (theme === "system") link.media = media;
+      else if (media.includes(`(prefers-color-scheme: ${theme})`))
+        link.media = media.replace(` and (prefers-color-scheme: ${theme})`, "");
+      else link.media = "not all";
+    }
+  }, [theme]);
 
   const setTheme = (next: Theme) => {
     setThemeState(next);

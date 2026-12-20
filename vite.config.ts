@@ -13,6 +13,8 @@ export default defineConfig({
   build: {
     outDir: "dist/client",
     emptyOutDir: true,
+    // Lists every built file, so the installed app's service worker can save all of them for offline use.
+    manifest: "asset-manifest.json",
   },
   server: {
     proxy: {

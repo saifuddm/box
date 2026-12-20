@@ -162,10 +162,43 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+html {
+  /* No double-tap zoom delay, no gray flash on tapped links, and no text resizing on rotation. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   font: 15px/22px var(--font-geist-sans);
+  /* The viewport covers the whole screen (viewport-fit=cover), so keep content out of the notch, rounded
+     corners, and home indicator. Each inset is 0 in a normal browser tab. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Launched from the home screen, Box should behave like an app, not a page: the screen doesn't bounce past
+   its ends, and pressing a control doesn't select its label or open a link preview. Content stays selectable. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  button,
+  [role="button"],
+  .btn,
+  .ib,
+  .kbar,
+  .tile,
+  header,
+  footer {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
 }
 
 /* The theme toggle reveals the new theme in a circle; turn off the default cross-fade. */
