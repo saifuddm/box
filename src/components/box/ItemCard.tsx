@@ -26,6 +26,7 @@ import ReactMarkdown, {
   type Components,
   type ExtraProps,
 } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
 import { toast } from "sonner";
@@ -247,7 +248,8 @@ function NoteBody({
     <div className="prose prose-sm max-w-none min-w-0 text-[15px] leading-[22px] text-text [overflow-wrap:anywhere] dark:prose-invert prose-headings:text-text prose-p:my-1 prose-a:text-mauve prose-a:underline-offset-4 prose-table:block prose-table:overflow-x-auto prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:[overflow-wrap:normal] [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-0 [&_.task-list-item]:my-0 [&_.task-list-item]:pl-0 [&_.task-list-item>input]:mr-2">
       <ToggleTask.Provider value={onToggle ?? null}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
+          // A single Enter in a note is a line break, as people expect from a plain text box.
+          remarkPlugins={[remarkGfm, remarkBreaks]}
           rehypePlugins={[rehypeSanitize]}
           components={onToggle ? taskComponents : undefined}
           skipHtml

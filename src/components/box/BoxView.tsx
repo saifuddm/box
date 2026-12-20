@@ -65,6 +65,8 @@ import {
   useNow,
 } from "@/lib/box-helpers";
 import { containsHtmlElements } from "@/lib/markdown";
+import { applyEdit, continueList, toggleInline } from "@/lib/markdown-edit";
+import { FormatBar } from "@/components/box/FormatBar";
 import { useMedia } from "@/lib/use-media";
 
 const HOUR = 3600e3;
@@ -795,6 +797,7 @@ export function BoxView(props: BoxViewProps) {
             <label htmlFor="composer" className="sr-only">
               Add a note or link
             </label>
+            <FormatBar field={composer} />
             <textarea
               id="composer"
               ref={composer}
@@ -813,9 +816,37 @@ export function BoxView(props: BoxViewProps) {
                 setDraftError(null);
               }}
               onKeyDown={(e) => {
+                const field = e.currentTarget;
+                const at = {
+                  text: field.value,
+                  start: field.selectionStart,
+                  end: field.selectionEnd,
+                };
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault();
                   void submit();
+                } else if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.altKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  const next = continueList(at);
+                  if (next) {
+                    e.preventDefault();
+                    applyEdit(field, next);
+                  }
+                } else if (
+                  (e.metaKey || e.ctrlKey) &&
+                  !e.altKey &&
+                  !e.shiftKey &&
+                  (e.key === "b" || e.key === "i")
+                ) {
+                  e.preventDefault();
+                  applyEdit(
+                    field,
+                    toggleInline(at, e.key === "b" ? "bold" : "italic"),
+                  );
                 }
               }}
               className="min-h-16 w-full resize-y rounded-[10px] border-0 bg-background px-3 py-2.5 text-[15px] leading-[22px] text-text outline-none placeholder:text-sub/80 focus:shadow-[0_0_0_2px_var(--mauve)]"

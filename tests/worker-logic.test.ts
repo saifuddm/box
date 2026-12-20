@@ -4,6 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveAuthKey, generateSaltHex } from "../src/lib/crypto";
 import { inOrder, itemLabel, toggleTask } from "../src/lib/box-helpers";
+import {
+  continueList,
+  toggleInline,
+  toggleLines,
+  type Edit,
+} from "../src/lib/markdown-edit";
 import { readScan } from "../src/lib/qr-scan";
 import { app } from "../worker/index";
 import {
@@ -1120,6 +1126,62 @@ describe("checklist toggles", () => {
     expect(toggleTask(note, 0)).toBe(note);
     expect(toggleTask(note, 5)).toBe(note);
     expect(toggleTask(note, 40)).toBe(note);
+  });
+});
+
+describe("composer formatting", () => {
+  // "|" marks the caret, or both ends of the selection.
+  const at = (s: string): Edit => {
+    const start = s.indexOf("|");
+    const end = s.indexOf("|", start + 1);
+    return end === -1
+      ? { text: s.replace("|", ""), start, end: start }
+      : { text: s.replace(/\|/g, ""), start, end: end - 1 };
+  };
+  const show = ({ text, start, end }: Edit) =>
+    start === end
+      ? `${text.slice(0, start)}|${text.slice(start)}`
+      : `${text.slice(0, start)}|${text.slice(start, end)}|${text.slice(end)}`;
+
+  it("wraps and unwraps inline styles", () => {
+    expect(show(toggleInline(at("a |big| deal"), "bold"))).toBe(
+      "a **|big|** deal",
+    );
+    expect(show(toggleInline(at("a **|big|** deal"), "bold"))).toBe(
+      "a |big| deal",
+    );
+    expect(show(toggleInline(at("a |**big**| deal"), "bold"))).toBe(
+      "a |big| deal",
+    );
+    expect(show(toggleInline(at("x |"), "strike"))).toBe("x ~~|~~");
+    // Italic inside bold adds a star instead of eating bold's.
+    expect(show(toggleInline(at("**|big|**"), "italic"))).toBe("***|big|***");
+    expect(show(toggleInline(at("***|big|***"), "italic"))).toBe("**|big|**");
+    expect(show(toggleInline(at("|a\nb|"), "code"))).toBe("```\n|a\nb|\n```");
+  });
+
+  it("turns lines into lists and back", () => {
+    expect(show(toggleLines(at("|milk\n\neggs|"), "task"))).toBe(
+      "|- [ ] milk\n\n- [ ] eggs|",
+    );
+    // A list switches style instead of stacking markers.
+    expect(show(toggleLines(at("- mi|lk"), "task"))).toBe("- [ ] mi|lk");
+    expect(show(toggleLines(at("|- [x] a\n- [ ] b|"), "number"))).toBe(
+      "|1. a\n2. b|",
+    );
+    expect(show(toggleLines(at("- [ ] mi|lk"), "task"))).toBe("mi|lk");
+    // The line after a selection that ends at its start is left alone.
+    expect(show(toggleLines(at("|a\n|b"), "quote"))).toBe("|> a|\nb");
+    expect(show(toggleLines(at("|"), "heading"))).toBe("## |");
+  });
+
+  it("continues a list on Enter and ends it on an empty item", () => {
+    expect(show(continueList(at("- [x] milk|"))!)).toBe("- [x] milk\n- [ ] |");
+    expect(show(continueList(at("  9. nine|\nnext"))!)).toBe(
+      "  9. nine\n  10. |\nnext",
+    );
+    expect(show(continueList(at("- a\n- [ ] |"))!)).toBe("- a\n\n|");
+    expect(continueList(at("plain|"))).toBeNull();
   });
 });
 
