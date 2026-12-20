@@ -71,8 +71,12 @@ def build(origin: str) -> dict:
                                 {
                                     "WFItemType": 5,  # File
                                     "WFKey": text("file"),
+                                    # A file field wraps its reference twice; with one layer iOS sends the field empty.
                                     "WFValue": {
-                                        "Value": {"Type": "ExtensionInput"},
+                                        "Value": {
+                                            "Value": {"Type": "ExtensionInput"},
+                                            "WFSerializationType": "WFTextTokenAttachment",
+                                        },
                                         "WFSerializationType": "WFTokenAttachmentParameterState",
                                     },
                                 }
