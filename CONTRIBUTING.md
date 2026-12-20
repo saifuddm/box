@@ -29,22 +29,24 @@ Follow [Local development](README.md#local-development) in the README. You need 
 
 6. Open a pull request against `main` and describe what changed and why. Include screenshots for UI changes.
 
-Write commit messages as a short imperative summary, such as "Add paste upload support".
+Write commit messages and pull request titles as [Conventional Commits](https://www.conventionalcommits.org): a type, an optional scope, and a short imperative summary, such as `feat(upload): add paste upload support`. The type decides the next release:
+
+| Commit | Release |
+|---|---|
+| `fix:` or `perf:` | patch, such as 2.1.2 → 2.1.3 |
+| `feat:` | minor, such as 2.1.2 → 2.2.0 |
+| `!` after the type, such as `feat!:`, or a `BREAKING CHANGE:` footer | major, such as 2.1.2 → 3.0.0 |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:`, `style:` | no release |
+
+Squash-merge pull requests so the pull request title becomes the commit on `main`.
 
 ## Releasing
 
-Maintainers cut releases from `main`:
+The [Build & Deploy](.github/workflows/deploy.yml) workflow keeps a release pull request open on the `release/next` branch. On every push to `main`, it reads the Conventional Commits since the last `v*` tag and updates that pull request with the next version in `package.json` and a new section in [CHANGELOG.md](CHANGELOG.md).
 
-1. Update `version` in `package.json` following [semantic versioning](https://semver.org), and run `npm install` to update `package-lock.json`.
-2. Commit the change as "Release vX.Y.Z" and merge it to `main`.
-3. Tag the commit and push the tag:
+Merge the release pull request when you want to release. The workflow then tags the version, publishes a GitHub release with the changelog section and the built web app attached, and deploys it to Cloudflare with the version as the Worker version's tag.
 
-   ```bash
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
-
-The [Release](.github/workflows/release.yml) workflow checks that the tag matches `package.json`, runs the full check suite, and publishes a GitHub release with generated notes and the built web app attached. Production deploys separately on every push to `main`.
+To preview the next release from your checkout, run `node scripts/release.ts --dry-run`.
 
 ## License
 

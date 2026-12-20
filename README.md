@@ -163,11 +163,11 @@ Boxjelly runs on Cloudflare's free tier. R2 requires a payment method on file, b
 
 ### Deploying from GitHub Actions
 
-The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull request and deploys every push to `main`, applying D1 migrations first, so the API token needs **D1 Edit** as well as Workers permissions. In a fork, create a `production` environment with a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable, and change the `github.repository` check on the deploy job to your repository.
+The [Build & Deploy](.github/workflows/deploy.yml) workflow checks every pull request and deploys every push to `main`, applying D1 migrations first, so the API token needs **D1 Edit** as well as Workers permissions. In a fork, create a `production` environment with a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable, and change the `github.repository` checks on the release and deploy jobs to your repository. The release job opens pull requests, so turn on **Allow GitHub Actions to create and approve pull requests** under Settings → Actions → General.
 
 ## Releases
 
-Releases follow [semantic versioning](https://semver.org). Pushing a `v*` tag runs the full check suite and publishes a [GitHub release](https://github.com/saifuddm/boxjelly/releases) with generated notes. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for the steps.
+Releases follow [semantic versioning](https://semver.org). Merging a `feat:` or `fix:` [Conventional Commit](https://www.conventionalcommits.org) to `main` opens or updates a release pull request with the next version and its [CHANGELOG.md](CHANGELOG.md) entry; merging that pull request publishes a [GitHub release](https://github.com/saifuddm/boxjelly/releases) and deploys it. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for the rules.
 
 ## Contributing
 
