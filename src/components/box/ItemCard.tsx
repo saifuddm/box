@@ -393,7 +393,8 @@ function ImageBody({
             alt=""
             draggable={false}
             onError={() => setFailed(true)}
-            className="size-16 rounded-[10px] bg-chip object-cover"
+            // From the top, so a long sketch shows where it starts rather than blank paper from its middle.
+            className="size-16 rounded-[10px] bg-chip object-cover object-top"
           />
         </a>
       ) : (
