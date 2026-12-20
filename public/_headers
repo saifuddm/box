@@ -1,0 +1,4 @@
+# Safari offers to add the Shortcut only when it arrives as a download.
+/Send%20to%20Boxjelly.shortcut
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="Send to Boxjelly.shortcut"

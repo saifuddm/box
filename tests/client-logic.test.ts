@@ -7,6 +7,7 @@ import {
   type Edit,
 } from "../src/lib/markdown-edit";
 import { readScan } from "../src/lib/qr-scan";
+import { sharedNote } from "../src/lib/share-inbox";
 
 describe("readScan", () => {
   const origin = "https://box.example";
@@ -166,5 +167,21 @@ describe("item helpers", () => {
       "b",
       "a",
     ]);
+  });
+});
+
+describe("sharedNote", () => {
+  it("keeps a bare link a link, so the box shows a link card", () => {
+    const url = "https://example.com/recipe";
+    expect(sharedNote({ url })).toBe(url);
+    expect(sharedNote({ title: "Pasta", text: "Pasta", url })).toBe(url);
+    expect(sharedNote({ text: `Try this ${url}`, url })).toBe(`Try this ${url}`);
+  });
+
+  it("puts other text above the link, and is null when only files came", () => {
+    expect(sharedNote({ text: "For Friday", url: "https://a.example" })).toBe(
+      "For Friday\nhttps://a.example",
+    );
+    expect(sharedNote({ title: "Photo", text: "  " })).toBeNull();
   });
 });

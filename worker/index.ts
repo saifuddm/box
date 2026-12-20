@@ -32,6 +32,7 @@ import {
   sanitizeFilename,
 } from "./storage";
 import { LIMITS, type BoxRow, type Env, type ItemRow } from "./types";
+import { generateBoxName } from "../src/lib/quick-box-names";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -105,6 +106,12 @@ async function runInBackground(
   } catch {
     await task;
   }
+}
+
+/** The random ID a browser sends so its box loads can be told apart from other devices', or null. */
+function deviceId(c: Context<{ Bindings: Env }>): string | null {
+  const id = c.req.header("X-Box-Device") ?? "";
+  return /^[A-Za-z0-9_-]{16,64}$/.test(id) ? id : null;
 }
 
 /** Validates a note body the same way for creating and editing. */
@@ -291,6 +298,17 @@ app.get("/api/boxes/:id/meta", async (c) => {
     .bind(box.id)
     .first<{ cnt: number }>();
 
+  // When a device other than the asking one last loaded the box, for the handoff screen's "Opened" line.
+  const device = deviceId(c);
+  const openedElsewhere =
+    device && authenticated
+      ? await c.env.DB.prepare(
+          `SELECT MAX(last_seen_ms) AS at FROM box_devices WHERE box_id = ?1 AND device != ?2`,
+        )
+          .bind(box.id, device)
+          .first<{ at: number | null }>()
+      : null;
+
   return c.json({
     id: box.id,
     name: box.name,
@@ -304,6 +322,7 @@ app.get("/api/boxes/:id/meta", async (c) => {
     itemCount: countRow?.cnt ?? 0,
     maxItems: LIMITS.MAX_ITEMS_PER_BOX,
     authenticated,
+    openedElsewhereAt: openedElsewhere?.at ?? null,
   });
 });
 
@@ -321,6 +340,16 @@ app.get("/api/boxes/:id", async (c) => {
       { error: "Authentication required", passwordProtected: true },
       401,
     );
+  }
+
+  const device = deviceId(c);
+  if (device) {
+    await c.env.DB.prepare(
+      `INSERT INTO box_devices (box_id, device, last_seen_ms) VALUES (?1, ?2, ?3)
+       ON CONFLICT(box_id, device) DO UPDATE SET last_seen_ms = ?3`,
+    )
+      .bind(box.id, device, Date.now())
+      .run();
   }
 
   const itemsResult = await c.env.DB.prepare(
@@ -1225,6 +1254,172 @@ app.post("/api/pair/resolve", async (c) => {
     name: match.name,
     passwordProtected: Boolean(match.pass_verifier),
   });
+});
+
+/**
+ * The iOS Shortcut's endpoint. It makes a new box from one multipart form: each text field or small plain-text file
+ * becomes a note, and every other file part a photo or file. It answers with the page to open as plain text, which
+ * keeps the Shortcut to two actions, Get Contents of URL and Open URLs. Failures answer the same way with a page that
+ * explains them, so the Shortcut never opens raw error text.
+ */
+app.post("/api/share", async (c) => {
+  const now = nowSec();
+  const ip = getClientIp(c.req.raw);
+  const origin = new URL(c.req.url).origin;
+  const fail = (message: string) =>
+    c.text(`${origin}/share?error=${encodeURIComponent(message)}`);
+
+  const rl = await consumeRateLimit(
+    c.env.DB,
+    `create:${ip}`,
+    LIMITS.CREATE_PER_MIN,
+    60,
+    now,
+  );
+  if (!rl.allowed) {
+    return fail("Too many boxes created. Wait a minute and try again.");
+  }
+
+  const form = await c.req.raw.formData().catch(() => null);
+  if (!form) return fail("Boxjelly couldn't read what was shared.");
+
+  const notes: { text: string; byteLength: number }[] = [];
+  const files: File[] = [];
+  const addNote = (raw: string) => {
+    const note = validateNoteText(raw);
+    if (!("text" in note)) return false;
+    if (!notes.some((n) => n.text === note.text)) notes.push(note);
+    return true;
+  };
+  for (const value of form.values()) {
+    if (typeof value === "string") {
+      // Text that can't be a note, such as one with HTML in it, is kept as a text file instead.
+      if (value.trim() && !addNote(value)) {
+        files.push(new File([value], "shared.txt", { type: "text/plain" }));
+      }
+      continue;
+    }
+    if (value.size === 0) continue;
+    const isPlainText = value.type.split(";")[0].trim() === "text/plain";
+    if (
+      isPlainText &&
+      value.size <= LIMITS.MAX_NOTE_BYTES &&
+      addNote(await value.text())
+    ) {
+      continue;
+    }
+    files.push(value);
+  }
+
+  const count = notes.length + files.length;
+  if (count === 0) {
+    return fail(
+      "Nothing was shared. Share a photo, file, link, or text to Boxjelly.",
+    );
+  }
+  if (count > LIMITS.MAX_ITEMS_PER_BOX) {
+    return fail(
+      `A box holds up to ${LIMITS.MAX_ITEMS_PER_BOX} items, and this share has ${count}.`,
+    );
+  }
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  if (totalBytes > LIMITS.MAX_BOX_BYTES) {
+    return fail(
+      `This share is ${(totalBytes / (1024 * 1024)).toFixed(1)} MB, over the ${LIMITS.MAX_BOX_BYTES / (1024 * 1024)} MB a box holds.`,
+    );
+  }
+
+  const reserved = await c.env.DB.prepare(
+    `UPDATE quota
+     SET reserved_bytes = reserved_bytes + ?1
+     WHERE id = 1 AND active_bytes + reserved_bytes + ?1 <= ?2`,
+  )
+    .bind(totalBytes, LIMITS.GLOBAL_MAX_BYTES)
+    .run();
+  if ((reserved.meta?.changes ?? 0) === 0) {
+    return fail("Boxjelly is full right now. Try again later.");
+  }
+
+  const id = randomBase64Url(16);
+  const expiresAt = now + LIMITS.BOX_TTL_SECONDS;
+  const stored = files.map((file) => {
+    const itemId = randomBase64Url(12);
+    const filename = sanitizeFilename(file.name || "file");
+    const mimeType =
+      file.type.trim().slice(0, 128) || "application/octet-stream";
+    const kind: "image" | "file" = isSafeInlineImage(mimeType, filename)
+      ? "image"
+      : "file";
+    return {
+      file,
+      itemId,
+      filename,
+      mimeType,
+      kind,
+      r2Key: `${id}/${itemId}/${filename}`,
+    };
+  });
+  const noteIds = notes.map(() => randomBase64Url(12));
+
+  try {
+    for (const s of stored) {
+      await c.env.BUCKET.put(s.r2Key, s.file, {
+        httpMetadata: { contentType: s.mimeType },
+      });
+    }
+    // Notes first, then files, in the order they were shared; positions count up from the oldest.
+    let position = 0;
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO boxes (id, name, pass_salt, pass_verifier, bytes_used, bytes_reserved, created_at, expires_at)
+         VALUES (?1, ?2, NULL, NULL, ?3, 0, ?4, ?5)`,
+      ).bind(id, generateBoxName(), totalBytes, now, expiresAt),
+      ...notes.map((note, i) =>
+        c.env.DB.prepare(
+          `INSERT INTO items (id, box_id, kind, body, size_bytes, status, hide_content, created_at, position)
+           VALUES (?1, ?2, 'text', ?3, ?4, 'ready', 0, ?5, ?6)`,
+        ).bind(noteIds[i], id, note.text, note.byteLength, now, ++position),
+      ),
+      ...stored.map((s) =>
+        c.env.DB.prepare(
+          `INSERT INTO items (id, box_id, kind, r2_key, filename, mime_type, size_bytes, status, hide_content, created_at, position)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ready', 0, ?8, ?9)`,
+        ).bind(
+          s.itemId,
+          id,
+          s.kind,
+          s.r2Key,
+          s.filename,
+          s.mimeType,
+          s.file.size,
+          now,
+          ++position,
+        ),
+      ),
+      c.env.DB.prepare(
+        `UPDATE quota
+         SET reserved_bytes = MAX(0, reserved_bytes - ?1),
+             active_bytes = active_bytes + ?1
+         WHERE id = 1`,
+      ).bind(totalBytes),
+    ]);
+  } catch {
+    if (stored.length) {
+      await c.env.BUCKET.delete(stored.map((s) => s.r2Key)).catch(() => {});
+    }
+    await c.env.DB.prepare(
+      `UPDATE quota SET reserved_bytes = MAX(0, reserved_bytes - ?1) WHERE id = 1`,
+    )
+      .bind(totalBytes)
+      .run();
+    return fail("Boxjelly couldn't save what was shared. Try again.");
+  }
+
+  for (const [i, note] of notes.entries()) {
+    await scheduleLinkPreview(c, ip, noteIds[i], note.text, now);
+  }
+
+  return c.text(`${origin}/${id}?handoff=1`, 201);
 });
 
 // Local-dev-only signed R2 proxy (automatically disabled once R2_ACCOUNT_ID is set)

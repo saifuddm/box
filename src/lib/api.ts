@@ -11,6 +11,8 @@ export interface BoxMeta {
   itemCount: number;
   maxItems: number;
   authenticated: boolean;
+  /** When a device other than this one last loaded the box (ms), or null. */
+  openedElsewhereAt: number | null;
 }
 
 /**
@@ -93,13 +95,37 @@ export async function createBox(params: {
   return parseResponse(res);
 }
 
+const DEVICE_KEY = "box:device";
+
+/**
+ * A random ID this browser keeps, sent with box loads so the Worker can tell the device handing a box off when
+ * another device opens it. Without storage, each page load gets its own.
+ */
+function deviceHeaders(): Record<string, string> {
+  let id: string | null = null;
+  try {
+    id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = crypto.randomUUID().replaceAll("-", "");
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+  } catch {
+    id ??= crypto.randomUUID().replaceAll("-", "");
+  }
+  return { "X-Box-Device": id };
+}
+
 export async function getBoxMeta(boxId: string): Promise<BoxMeta> {
-  const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}/meta`);
+  const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}/meta`, {
+    headers: deviceHeaders(),
+  });
   return parseResponse(res);
 }
 
 export async function getBox(boxId: string): Promise<BoxDetail> {
-  const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}`);
+  const res = await fetch(`/api/boxes/${encodeURIComponent(boxId)}`, {
+    headers: deviceHeaders(),
+  });
   return parseResponse(res);
 }
 

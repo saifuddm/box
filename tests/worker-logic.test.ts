@@ -248,6 +248,9 @@ function setupWorker() {
   const env = {
     DB: createD1(sqlite, interleaves),
     BUCKET: {
+      put: async (key: string, value: Blob) => {
+        objectSizes.set(key, value.size);
+      },
       delete: async (keys: string | string[]) => {
         deletedKeys.push(...[keys].flat());
       },
@@ -267,28 +270,31 @@ function setupWorker() {
   async function call(
     method: string,
     route: string,
-    opts: { body?: unknown; cookie?: string } = {},
+    opts: { body?: unknown; cookie?: string; device?: string; form?: FormData } = {},
   ) {
     const headers: Record<string, string> = {
       "CF-Connecting-IP": "198.51.100.7",
     };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (opts.cookie) headers.Cookie = opts.cookie;
+    if (opts.device) headers["X-Box-Device"] = opts.device;
     const res = await app.request(
       `http://box.test${route}`,
       {
         method,
         headers,
-        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
       },
       env,
       ctx,
     );
     // Let waitUntil work (link previews, R2 deletes) finish before asserting.
     await Promise.all(background.splice(0));
+    const text = await res.text();
     return {
       status: res.status,
-      body: (await res.json()) as Record<string, unknown>,
+      body: (text.startsWith("{") ? JSON.parse(text) : {}) as Record<string, unknown>,
+      text,
       cookie: res.headers.get("Set-Cookie")?.split(";")[0],
     };
   }
@@ -388,6 +394,7 @@ function setupWorker() {
     quotaActive,
     itemExists,
     deletedKeys,
+    objectSizes,
   };
 }
 
@@ -564,6 +571,100 @@ describe("POST /api/boxes/:id/pair", () => {
       statuses.push(res.status);
     }
     expect(statuses).toEqual([...Array(10).fill(201), 429]);
+  });
+});
+
+describe("handoff opened signal", () => {
+  const sender = "sender-device-0001";
+  const receiver = "receiver-device-0002";
+  const openedAt = async (w: ReturnType<typeof setupWorker>, id: string, device?: string) =>
+    (await w.call("GET", `/api/boxes/${id}/meta`, { device })).body.openedElsewhereAt;
+
+  it("reports another device's load to the sender, but never the sender's own reloads", async () => {
+    const w = setupWorker();
+    const box = await w.createBox();
+
+    await w.call("GET", `/api/boxes/${box.id}`, { device: sender });
+    await w.call("GET", `/api/boxes/${box.id}`, { device: sender });
+    expect(await openedAt(w, box.id, sender)).toBeNull();
+
+    await w.call("GET", `/api/boxes/${box.id}`, { device: receiver });
+    const seen = await openedAt(w, box.id, sender);
+    expect(typeof seen).toBe("number");
+    // The receiver sees the sender as the other device.
+    expect(typeof (await openedAt(w, box.id, receiver))).toBe("number");
+
+    await w.call("GET", `/api/boxes/${box.id}`, { device: sender });
+    expect(await openedAt(w, box.id, sender)).toBe(seen);
+    // Without a device ID there's nothing to compare against.
+    expect(await openedAt(w, box.id)).toBeNull();
+  });
+
+  it("tells a locked box's visitors nothing until they unlock it", async () => {
+    const w = setupWorker();
+    const box = await w.createBox({ password: true });
+    await w.call("GET", `/api/boxes/${box.id}`, { device: sender, cookie: box.cookie });
+    expect(await openedAt(w, box.id, receiver)).toBeNull();
+  });
+});
+
+describe("POST /api/share", () => {
+  const share = (w: ReturnType<typeof setupWorker>, entries: [string, string | File][]) => {
+    const form = new FormData();
+    for (const [key, value] of entries) form.append(key, value);
+    return w.call("POST", "/api/share", { form });
+  };
+
+  it("makes a box with text as notes and files as items, and answers with its handoff page", async () => {
+    const w = setupWorker();
+    const photo = new File([new Uint8Array(1200)], "IMG_0042.jpeg", { type: "image/jpeg" });
+    const res = await share(w, [
+      ["file", photo],
+      ["file", new File(["Milk\nEggs"], "list.txt", { type: "text/plain" })],
+      ["file", new File(["%PDF-1.7"], "ticket.pdf", { type: "application/pdf" })],
+      ["text", "Platform 4"],
+    ]);
+
+    expect(res.status).toBe(201);
+    const id = res.text.match(/^http:\/\/box\.test\/([\w-]{22})\?handoff=1$/)?.[1];
+    expect(id).toBeDefined();
+    const items = await w.listItems(id!);
+    expect(items.map((i) => i.body ?? (i as { filename?: string }).filename)).toEqual([
+      "Milk\nEggs",
+      "Platform 4",
+      "IMG_0042.jpeg",
+      "ticket.pdf",
+    ]);
+    expect(items.map((i) => (i as { kind?: string }).kind)).toEqual(["text", "text", "image", "file"]);
+    // Only files count toward storage, and every reserved byte became active.
+    expect(w.bytesUsed(id!)).toBe(1200 + 8);
+    expect(w.quotaActive()).toBe(1208);
+    expect(w.quotaReserved()).toBe(0);
+    expect(w.objectSizes.get(`${id}/${items[2].id}/IMG_0042.jpeg`)).toBe(1200);
+  });
+
+  it("keeps text a note can't hold as a text file", async () => {
+    const w = setupWorker();
+    const res = await share(w, [["text", "<b>bold</b>"]]);
+    const id = res.text.match(/box\.test\/([\w-]{22})\?/)![1];
+    const items = await w.listItems(id);
+    expect(items).toHaveLength(1);
+    expect((items[0] as { filename?: string }).filename).toBe("shared.txt");
+  });
+
+  it("opens an explanation instead of making a box when the share doesn't fit", async () => {
+    const w = setupWorker();
+    const big = new File([new Uint8Array(50 * 1024 * 1024 + 1)], "clip.mov", { type: "video/quicktime" });
+    const tooBig = await share(w, [["file", big]]);
+    expect(tooBig.status).toBe(200);
+    expect(decodeURIComponent(tooBig.text)).toMatch(/\/share\?error=This share is 50\.0 MB, over the 50 MB/);
+
+    const empty = await share(w, [["text", "   "]]);
+    expect(empty.text).toContain("/share?error=Nothing%20was%20shared");
+
+    expect(w.sql(`SELECT id FROM boxes`)).toEqual([]);
+    expect(w.quotaReserved()).toBe(0);
+    expect(w.objectSizes.size).toBe(0);
   });
 });
 

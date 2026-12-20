@@ -24,6 +24,9 @@ export function SiteFooter() {
       <Link className={linkClass} to="/why">
         Why
       </Link>
+      <Link className={linkClass} to="/share">
+        Share from apps
+      </Link>
       <Link className={linkClass} to="/demo">
         Demo
       </Link>

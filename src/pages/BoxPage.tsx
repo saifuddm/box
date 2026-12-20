@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { BoxView } from "@/components/box/BoxView";
+import { HandoffScreen } from "@/components/box/HandoffScreen";
 import { PullToRefresh } from "@/components/motion/PullToRefresh";
 import {
   ErrorScreen,
@@ -56,6 +57,13 @@ export default function BoxPage() {
 
 function BoxRoute({ boxId }: { boxId: string }) {
   const navigate = useNavigate();
+  // Sharing to Boxjelly lands here with ?handoff, which opens on the full-size QR and pairing code.
+  const [params, setParams] = useSearchParams();
+  const handoff = params.has("handoff");
+  const endHandoff = useCallback(
+    () => setParams({}, { replace: true }),
+    [setParams],
+  );
 
   const [meta, setMeta] = useState<BoxMeta | null>(null);
   const [box, setBox] = useState<BoxDetail | null>(null);
@@ -482,6 +490,22 @@ function BoxRoute({ boxId }: { boxId: string }) {
 
   if (!box) return null;
 
+  const shareUrl = `${window.location.origin}/${box.id}`;
+  if (handoff) {
+    return (
+      <HandoffScreen
+        boxId={box.id}
+        name={box.name}
+        url={shareUrl}
+        items={items}
+        expiresAt={box.expiresAt}
+        openedBefore={meta?.openedElsewhereAt ?? null}
+        requestCode={requestCode}
+        onDone={endHandoff}
+      />
+    );
+  }
+
   return (
     <PullToRefresh onRefresh={refresh}>
       <BoxView
@@ -496,7 +520,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
         maxBytes={box.maxBytes}
         maxItems={box.maxItems}
         items={items}
-        shareUrl={`${window.location.origin}/${box.id}`}
+        shareUrl={shareUrl}
         boxId={box.id}
         previews={previews}
         addText={addText}

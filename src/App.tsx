@@ -46,6 +46,7 @@ const OpenCodePage = page(() => import("@/pages/OpenCodePage"));
 const DemoPage = page(() => import("@/pages/DemoPage"));
 const AboutPage = page(() => import("@/pages/AboutPage"));
 const WhyPage = page(() => import("@/pages/WhyPage"));
+const SharePage = page(() => import("@/pages/SharePage"));
 const BoxPage = page(() => import("@/pages/BoxPage"));
 
 /** A new page starts at the top. Back and Forward keep the browser's scroll position. */
@@ -80,6 +81,7 @@ export default function App() {
                     <Route path="/demo" element={<DemoPage />} />
                     <Route path="/about" element={<AboutPage />} />
                     <Route path="/why" element={<WhyPage />} />
+                    <Route path="/share" element={<SharePage />} />
                     <Route path="/:id" element={<BoxPage />} />
                   </Routes>
                 </Suspense>
