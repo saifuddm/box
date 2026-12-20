@@ -39,7 +39,7 @@ import { BoxIcon } from "@/components/BoxIcon";
 import { Chip, Rolling } from "@/components/motion/NumberChip";
 import { LazyMascot } from "@/components/motion/LazyMascot";
 import { useSfx } from "@/components/motion/useSfx";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 import {
   shortcut,
   useCommands,

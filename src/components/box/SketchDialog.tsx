@@ -12,7 +12,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 import { useSfx } from "@/components/motion/useSfx";
 import { writeSketch, type Point, type Stroke } from "@/lib/sketch-file";
 import { cn } from "@/lib/utils";

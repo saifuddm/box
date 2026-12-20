@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { Moon, Sun } from "lucide-react";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 
 /** Switches between light and dark. Where View Transitions exist, the new theme spreads out in a circle from the click. */
 export function ThemeToggle() {
