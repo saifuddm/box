@@ -10,7 +10,31 @@ Report security problems privately as described in [SECURITY.md](SECURITY.md), n
 
 ## Setting up
 
-Follow [Local development](README.md#local-development) in the README. You need Node.js 24 or newer; no Cloudflare account is required.
+You need Node.js 24 or newer. Wrangler emulates D1 and R2 locally, so you do not need a Cloudflare account.
+
+```bash
+git clone https://github.com/saifuddm/boxjelly.git
+cd boxjelly
+npm install
+cp .dev.vars.example .dev.vars
+npm run db:migrate:local
+npm run dev
+```
+
+Open http://localhost:8787. For hot reloading while working on the UI, run `npm run dev:worker` and `npm run dev:ui` in two terminals. [How it works](docs/how-it-works.md) explains the parts and the upload flow.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Build the UI and start Wrangler on port 8787 with cron testing enabled |
+| `npm run dev:worker` | Start only the Worker |
+| `npm run dev:ui` | Start the Vite dev server, proxying `/api` to port 8787 |
+| `npm run build` | Build the web app into `dist/client` |
+| `npm run typecheck` | Type-check the web app, Worker, and config |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run the Vitest unit tests |
+| `npm run db:migrate:local` | Apply D1 migrations to the local database |
+| `npm run db:migrate:remote` | Apply D1 migrations to the production database |
+| `npm run deploy` | Build and deploy to Cloudflare |
 
 ## Making a change
 
