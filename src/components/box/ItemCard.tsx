@@ -38,6 +38,7 @@ import {
   GripVertical,
   Link2,
   Loader2,
+  PencilLine,
   Trash2,
   X,
 } from "lucide-react";
@@ -83,6 +84,15 @@ export interface SortHandle {
   gripProps: ButtonHTMLAttributes<HTMLButtonElement>;
   style: CSSProperties;
   dragging: boolean;
+}
+
+/** A picture the Sketch button made. Only those saved since editing arrived hold their strokes. */
+function isSketch(item: BoxItem) {
+  return (
+    item.kind === "image" &&
+    item.filename === "Sketch.png" &&
+    item.mimeType === "image/png"
+  );
 }
 
 async function download(boxId: string, item: BoxItem) {
@@ -441,6 +451,7 @@ export function ItemCard({
   onGripDown,
   onDelete,
   onToggle,
+  onEdit,
 }: {
   item: BoxItem;
   /** The real box the item lives in. The demo has none, so it shows notes only. */
@@ -461,6 +472,8 @@ export function ItemCard({
   onGripDown?: (e: PointerEvent<HTMLButtonElement>) => void;
   onDelete: () => void;
   onToggle?: (line: number) => void;
+  /** Opens a sketch to edit. Missing when the box can't replace items, as in the demo. */
+  onEdit?: () => void;
 }) {
   const link = item.kind === "text" ? asLink(item.body) : null;
   const reduce = useReducedMotion();
@@ -583,6 +596,17 @@ export function ItemCard({
               <div className="flex items-center gap-0.5 border-t border-line pt-1.5 text-xs text-sub">
                 <span>Added {timeAgo(item.createdAt, now)}</span>
                 <span className="flex-1" />
+                {onEdit && isSketch(item) && (
+                  <button
+                    type="button"
+                    className="ib"
+                    aria-label="Edit sketch"
+                    title="Edit sketch"
+                    onClick={onEdit}
+                  >
+                    <PencilLine className="size-4" />
+                  </button>
+                )}
                 {item.kind !== "text" && boxId && (
                   <button
                     type="button"

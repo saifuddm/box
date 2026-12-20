@@ -60,6 +60,11 @@ function BoxRoute({ boxId }: { boxId: string }) {
   const [box, setBox] = useState<BoxDetail | null>(null);
   const [items, setItems] = useState<BoxItem[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  // The items as they are after an upload finishes, for putting a replacement in place.
+  const itemsNow = useRef(items);
+  useEffect(() => {
+    itemsNow.current = items;
+  });
   const [loadState, setLoadState] = useState<
     "loading" | "locked" | "ready" | "not-found" | "expired" | "error"
   >("loading");
@@ -326,6 +331,43 @@ function BoxRoute({ boxId }: { boxId: string }) {
     [boxId, enqueue, resync],
   );
 
+  // The new file is uploaded as its own item, takes the old one's place in the list, and the old one is deleted.
+  const replaceFile = useCallback(
+    async (itemId: string, file: File) => {
+      const toastId = toast.loading(`Saving ${file.name}…`);
+      try {
+        const item = await uploadFileToBox(boxId, file);
+        if (item.kind === "image") {
+          const url = URL.createObjectURL(file);
+          setPreviews((prev) => ({ ...prev, [item.id]: url }));
+        }
+        const list = itemsNow.current.filter((i) => i.id !== item.id);
+        const at = list.findIndex((i) => i.id === itemId);
+        // Deleted meanwhile, such as on another device: the new one goes on top.
+        if (at < 0) list.push(item);
+        else list[at] = item;
+        changes.current++;
+        setItems(list);
+        try {
+          await enqueue(() => deleteItem(boxId, itemId));
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+        }
+        reorder(list.map((i) => i.id));
+        toast.success("Saved", { id: toastId });
+        return true;
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : `Couldn't save ${file.name}.`,
+          { id: toastId },
+        );
+        resync();
+        return false;
+      }
+    },
+    [boxId, enqueue, reorder, resync],
+  );
+
   const removeItem = useCallback(
     async (itemId: string) => {
       try {
@@ -434,6 +476,7 @@ function BoxRoute({ boxId }: { boxId: string }) {
       previews={previews}
       addText={addText}
       addFiles={addFiles}
+      replaceFile={replaceFile}
       editText={editText}
       deleteItem={removeItem}
       reorder={reorder}

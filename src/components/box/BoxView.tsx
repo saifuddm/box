@@ -58,7 +58,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { BoxItem } from "@/lib/api";
+import { getItemSignedUrl, type BoxItem } from "@/lib/api";
 import {
   copyText,
   getClipboardFiles,
@@ -68,6 +68,7 @@ import {
   useNow,
 } from "@/lib/box-helpers";
 import { containsHtmlElements } from "@/lib/markdown";
+import { readSketch, type Stroke } from "@/lib/sketch-file";
 import { applyEdit, continueList, toggleInline } from "@/lib/markdown-edit";
 import { FormatBar } from "@/components/box/FormatBar";
 import { useMedia } from "@/lib/use-media";
@@ -111,6 +112,8 @@ export interface BoxViewProps {
   /** Each returns whether the items were added; it reports its own errors. */
   addText: (text: string) => Promise<boolean>;
   addFiles?: (files: File[]) => Promise<boolean>;
+  /** Swaps an item for a new file in the same place. Returns whether it was saved; it reports its own errors. */
+  replaceFile?: (itemId: string, file: File) => Promise<boolean>;
   /** Replaces a note's text at once and saves it in the background, reporting its own errors. */
   editText: (itemId: string, body: string) => void;
   /** Called once the undo toast has gone. Throws with a message when the item couldn't be deleted. */
@@ -148,6 +151,11 @@ export function BoxView(props: BoxViewProps) {
   const [draftError, setDraftError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sketching, setSketching] = useState(false);
+  /** The sketch open for editing, with the strokes read from its picture. */
+  const [editing, setEditing] = useState<{
+    itemId: string;
+    strokes: Stroke[];
+  } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -416,6 +424,31 @@ export function BoxView(props: BoxViewProps) {
       onAutoClose: commit,
       onDismiss: commit,
     });
+  };
+
+  // The strokes come from the picture itself: this device's copy when it just uploaded it, else the stored one.
+  const editSketch = async (item: BoxItem) => {
+    const toastId = toast.loading("Opening sketch…");
+    try {
+      const url =
+        props.previews?.[item.id] ??
+        (await getItemSignedUrl(props.boxId!, item.id)).url;
+      const res = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!res.ok) throw new Error(`Couldn't load the sketch (${res.status})`);
+      const strokes = await readSketch(await res.arrayBuffer());
+      if (!strokes) {
+        toast.error("This sketch can't be edited", {
+          id: toastId,
+          description:
+            "Only sketches drawn since editing arrived keep their strokes.",
+        });
+        return;
+      }
+      toast.dismiss(toastId);
+      setEditing({ itemId: item.id, strokes });
+    } catch {
+      toast.error("Couldn't open the sketch. Try again.", { id: toastId });
+    }
   };
 
   // One add at a time. Anything that arrives meanwhile, such as a paste or a drop, is turned away with a message instead of vanishing.
@@ -904,6 +937,17 @@ export function BoxView(props: BoxViewProps) {
                     <PencilLine className="size-4" />
                     {!phone && "Sketch"}
                   </button>
+                  {editing && props.replaceFile && (
+                    <Suspense>
+                      <SketchDialog
+                        initial={editing.strokes}
+                        onSave={(file) =>
+                          run(() => props.replaceFile!(editing.itemId, file))
+                        }
+                        onClose={() => setEditing(null)}
+                      />
+                    </Suspense>
+                  )}
                   {sketching && (
                     <Suspense>
                       <SketchDialog
@@ -983,6 +1027,11 @@ export function BoxView(props: BoxViewProps) {
                           onGripDown={(e) => firstDrag(item.id, e)}
                           onDelete={() => removeItem(item)}
                           onToggle={(line) => toggle(item, line)}
+                          onEdit={
+                            props.replaceFile
+                              ? () => void editSketch(item)
+                              : undefined
+                          }
                         />
                       );
                       return sort ? (

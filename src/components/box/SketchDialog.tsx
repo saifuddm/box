@@ -14,14 +14,8 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/components/ThemeProvider";
 import { useSfx } from "@/components/motion/useSfx";
+import { writeSketch, type Point, type Stroke } from "@/lib/sketch-file";
 import { cn } from "@/lib/utils";
-
-type Point = { x: number; y: number; w: number };
-/**
- * `ink` indexes the palette's inks, or is null for the eraser, so a theme change recolors the whole sketch. `touch`
- * marks strokes a finger drew, which a pen landing can throw away.
- */
-type Stroke = { ink: number | null; points: Point[]; touch: boolean };
 
 // The paper and inks follow the theme, and a sketch saves on the paper it was drawn on. The colors are the theme's
 // card and text colors from index.css.
@@ -177,10 +171,13 @@ function redrawAll(
  * the brush, and once a pen has touched the canvas fingers no longer draw, so a resting palm leaves no marks.
  */
 export default function SketchDialog({
+  initial,
   onSave,
   onClose,
 }: {
-  /** Adds the sketch to the box and returns whether it was added. */
+  /** The strokes of a saved sketch to edit. Without them the paper starts blank. */
+  initial?: Stroke[];
+  /** Adds or replaces the sketch in the box and returns whether it was saved. */
   onSave: (file: File) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -192,7 +189,9 @@ export default function SketchDialog({
   const sweep = useRef<HTMLCanvasElement>(null);
   const sweepFade = useRef<number | undefined>(undefined);
   const hover = useRef<HTMLDivElement>(null);
-  const strokes = useRef<Stroke[]>([]);
+  const strokes = useRef<Stroke[]>(initial ?? []);
+  // Whether an edited sketch differs from what was saved, so Save has something to save.
+  const [changed, setChanged] = useState(false);
   // How far down the paper the screen shows. The paper has no end: moving down past the drawing is new paper.
   const scroll = useRef(0);
   const [atTop, setAtTop] = useState(true);
@@ -204,7 +203,7 @@ export default function SketchDialog({
     null,
   );
   const penSeen = useRef(false);
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(initial?.length ?? 0);
   const [tool, setTool] = useState<"pen" | "eraser">("pen");
   const [color, setColor] = useState(0);
   const palette = PALETTES[useTheme().resolvedTheme];
@@ -321,6 +320,7 @@ export default function SketchDialog({
     strokes.current.push(stroke);
     active.current = { id: e.pointerId, stroke, rect };
     setCount(strokes.current.length);
+    setChanged(true);
     if (stroke.ink === null) {
       clearSweep();
       const ctx = context(sweep.current, scroll.current);
@@ -472,9 +472,10 @@ export default function SketchDialog({
 
   const undo = () => {
     if (active.current) return;
-    strokes.current.pop();
+    if (!strokes.current.pop()) return;
     redraw();
     setCount(strokes.current.length);
+    setChanged(true);
   };
 
   const clear = () => {
@@ -482,6 +483,7 @@ export default function SketchDialog({
     strokes.current = [];
     redraw();
     setCount(0);
+    setChanged(true);
   };
 
   useEffect(() => {
@@ -497,7 +499,11 @@ export default function SketchDialog({
 
   const close = () => {
     if (saving) return;
-    if (strokes.current.length && !window.confirm("Discard this sketch?"))
+    if (
+      initial
+        ? changed && !window.confirm("Discard your changes?")
+        : strokes.current.length && !window.confirm("Discard this sketch?")
+    )
       return;
     onClose();
   };
@@ -547,8 +553,15 @@ export default function SketchDialog({
     );
     if (!blob) return;
     setSaving(true);
+    // The strokes are kept where they sit in the picture, so the drawing reopens at the top of the paper.
+    const moved = strokes.current.map((s) => ({
+      ...s,
+      points: s.points.map((p) => ({ ...p, x: p.x - left, y: p.y - top })),
+    }));
     const ok = await onSave(
-      new File([blob], "Sketch.png", { type: "image/png" }),
+      new File([await writeSketch(blob, moved)], "Sketch.png", {
+        type: "image/png",
+      }),
     );
     setSaving(false);
     if (ok) onClose();
@@ -717,7 +730,7 @@ export default function SketchDialog({
             <button
               type="button"
               className="btn pri"
-              disabled={empty || saving}
+              disabled={empty || saving || (initial && !changed)}
               onClick={() => void save()}
             >
               {saving ? (
@@ -725,7 +738,7 @@ export default function SketchDialog({
               ) : (
                 <Check className="size-4" />
               )}
-              Add
+              {initial ? "Save" : "Add"}
             </button>
           </div>
           <div
