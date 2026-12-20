@@ -3,7 +3,7 @@
 Usage (needs Pillow): npm run icons
   = python3 scripts/gen_icons.py
 
-Writes favicon.ico, icon0.svg, icon1.png, apple-icon.png, and the web app manifest icons to public/.
+Writes favicon.ico, icon0.svg, apple-icon.png, and the web app manifest icons to public/.
 Run npm run splash afterwards, since the launch screens are made from the 512px icon.
 The square PNGs fill the whole square because iOS and Android round or mask the corners themselves;
 icon0.svg and favicon.ico show the mark alone on a clear background, for browser tabs.
@@ -70,7 +70,7 @@ def render(size, tab=False):
 
 def main():
     assert PATHS, "public/box.svg needs <path id=... fill=... d=...> elements"
-    for name, size in [("apple-icon.png", 180), ("icon1.png", 96), ("web-app-manifest-192x192.png", 192), ("web-app-manifest-512x512.png", 512)]:
+    for name, size in [("apple-icon.png", 180), ("web-app-manifest-192x192.png", 192), ("web-app-manifest-512x512.png", 512)]:
         render(size).save(PUBLIC / name, optimize=True)
     render(256, tab=True).save(PUBLIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     paths = "\n".join(f'    <path fill="{fill}" d="{d}"/>' for fill, d in PATHS)

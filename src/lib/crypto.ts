@@ -2,7 +2,7 @@
  * Browser-side PBKDF2-SHA256 key derivation (600,000 iterations).
  * Runs natively in Web Crypto so the Worker Free plan never hits its 10 ms CPU limit.
  */
-export const PBKDF2_ITERATIONS = 600_000;
+const PBKDF2_ITERATIONS = 600_000;
 export const MIN_PASSWORD_LENGTH = 8;
 
 const encoder = new TextEncoder();

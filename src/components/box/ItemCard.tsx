@@ -49,7 +49,7 @@ import {
   type LinkMeta,
 } from "@/lib/api";
 import { asLink, copyText, timeAgo } from "@/lib/box-helpers";
-import { copyImageToClipboard } from "@/utils/imageClipboard";
+import { copyImageToClipboard } from "@/lib/image-clipboard";
 import { useSfx } from "@/components/motion/useSfx";
 import { cn } from "@/lib/utils";
 

@@ -188,18 +188,6 @@ app.use("/api/*", async (c, next) => {
   c.header("Referrer-Policy", "no-referrer");
 });
 
-app.get("/api/config", (c) => {
-  return c.json({
-    limits: {
-      maxBoxBytes: LIMITS.MAX_BOX_BYTES,
-      maxItemsPerBox: LIMITS.MAX_ITEMS_PER_BOX,
-      maxNoteBytes: LIMITS.MAX_NOTE_BYTES,
-      boxTtlSeconds: LIMITS.BOX_TTL_SECONDS,
-      pairingCodeTtlSeconds: LIMITS.PAIRING_CODE_TTL_SECONDS,
-    },
-  });
-});
-
 app.post("/api/boxes", async (c) => {
   const now = nowSec();
   const ip = getClientIp(c.req.raw);

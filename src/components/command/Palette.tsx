@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 import { useSfx } from "@/components/motion/useSfx";
 import { cn } from "@/lib/utils";
 import { useMedia } from "@/lib/use-media";

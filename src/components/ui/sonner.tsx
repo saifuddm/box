@@ -1,5 +1,5 @@
 import type React from "react";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 const safeOffset = (px: number) => ({

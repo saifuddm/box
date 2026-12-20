@@ -35,16 +35,3 @@ export function Rolling({
 }: NumberFlowProps & { fast?: boolean }) {
   return <NumberFlow {...(fast ? FAST_ROLL : {})} {...props} />;
 }
-
-/** A chip whose number rolls to its new value, such as "3 of 25 items". */
-export function NumberChip({
-  tone,
-  icon,
-  ...props
-}: NumberFlowProps & { tone?: "warn" | "crit"; icon?: ReactNode }) {
-  return (
-    <Chip tone={tone} icon={icon}>
-      <NumberFlow {...props} />
-    </Chip>
-  );
-}

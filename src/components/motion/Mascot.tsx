@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, useAnimate, useReducedMotion, useSpring } from "motion/react";
 import { LottieSvg } from "lottie-react";
-import { useTheme } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/useTheme";
 import { BoxIcon } from "@/components/BoxIcon";
 import floatLight from "@/assets/lottie/float-light.json?url";
 import floatDark from "@/assets/lottie/float-dark.json?url";

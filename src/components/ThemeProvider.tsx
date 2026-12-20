@@ -1,14 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { ThemeContext, type Theme } from "./useTheme";
 
-export type Theme = "light" | "dark" | "system";
-
-interface ThemeContextValue {
-  theme: Theme;
-  resolvedTheme: "light" | "dark";
-  setTheme: (theme: Theme) => void;
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = "box-theme";
 
 function getSystemTheme(): "light" | "dark" {
@@ -88,16 +80,4 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       {children}
     </ThemeContext.Provider>
   );
-}
-
-export function useTheme(): ThemeContextValue {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) {
-    return {
-      theme: "system",
-      resolvedTheme: "light",
-      setTheme: () => {},
-    };
-  }
-  return ctx;
 }
