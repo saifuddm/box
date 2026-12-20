@@ -65,17 +65,20 @@ const TOOLS: {
   { label: "Checklist", icon: ListChecks, edit: (e) => toggleLines(e, "task") },
 ];
 
-/** Buttons that add Markdown to the composer around the selection. */
+/** Buttons that add Markdown to a composer field around the selection. */
 export function FormatBar({
   field,
+  controls = "composer",
 }: {
   field: RefObject<HTMLTextAreaElement | null>;
+  /** The field's ID. */
+  controls?: string;
 }) {
   return (
     <div
       role="toolbar"
       aria-label="Formatting"
-      aria-controls="composer"
+      aria-controls={controls}
       className="-mx-1 -mb-1 flex items-center overflow-x-auto [scrollbar-width:none]"
     >
       {TOOLS.map(({ label, icon: Icon, edit, gap }) => (

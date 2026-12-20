@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -25,6 +26,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  NotebookPen,
   Paperclip,
   PencilLine,
   Plus,
@@ -78,6 +80,7 @@ const MB = 1024 * 1024;
 const spring = { type: "spring", bounce: 0.25, duration: 0.45 } as const;
 const HTML_ERROR = "HTML isn't allowed in notes. Use Markdown instead.";
 const SketchDialog = lazy(() => import("@/components/box/SketchDialog"));
+const WriteDialog = lazy(() => import("@/components/box/WriteDialog"));
 
 // dnd-kit loads when someone first reaches for a grip, so it stays out of the box page's first download.
 type Sorting = typeof import("@/components/box/SortableList");
@@ -156,6 +159,7 @@ export function BoxView(props: BoxViewProps) {
     itemId: string;
     strokes: Stroke[];
   } | null>(null);
+  const [writing, setWriting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -484,17 +488,56 @@ export function BoxView(props: BoxViewProps) {
     [run, addFiles, addText],
   );
 
+  /** Adds the draft and returns whether it was added. */
   const submit = async () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text) return false;
     if (containsHtmlElements(text)) {
       setDraftError(HTML_ERROR);
-      return;
+      return false;
     }
     // Only clear what was sent: anything typed while it saved stays.
     const sent = draft;
-    if (await run(() => addText(text)))
-      setDraft((current) => (current === sent ? "" : current));
+    if (!(await run(() => addText(text)))) return false;
+    setDraft((current) => (current === sent ? "" : current));
+    return true;
+  };
+
+  const editDraft = (value: string) => {
+    setDraft(value);
+    setDraftError(null);
+  };
+
+  // Markdown keys shared by the composer and the writing sheet: Enter continues a list, ⌘B and ⌘I format.
+  const formatKeys = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    const field = e.currentTarget;
+    const at = {
+      text: field.value,
+      start: field.selectionStart,
+      end: field.selectionEnd,
+    };
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      const next = continueList(at);
+      if (next) {
+        e.preventDefault();
+        applyEdit(field, next);
+      }
+    } else if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (e.key === "b" || e.key === "i")
+    ) {
+      e.preventDefault();
+      applyEdit(field, toggleInline(at, e.key === "b" ? "bold" : "italic"));
+    }
   };
 
   const pasteButton = async () => {
@@ -621,6 +664,12 @@ export function BoxView(props: BoxViewProps) {
       icon: <StickyNote className="size-4" />,
       hint: "N",
       run: () => composer.current?.focus(),
+    },
+    {
+      id: "write",
+      label: "Write full screen",
+      icon: <NotebookPen className="size-4" />,
+      run: () => setWriting(true),
     },
     {
       id: "paste",
@@ -869,43 +918,12 @@ export function BoxView(props: BoxViewProps) {
                     ? "Type a note, paste a link, or drop files anywhere…   (N to focus)"
                     : "Type a note or paste a link…   (N to focus)"
               }
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setDraftError(null);
-              }}
+              onChange={(e) => editDraft(e.target.value)}
               onKeyDown={(e) => {
-                const field = e.currentTarget;
-                const at = {
-                  text: field.value,
-                  start: field.selectionStart,
-                  end: field.selectionEnd,
-                };
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault();
                   void submit();
-                } else if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.altKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  const next = continueList(at);
-                  if (next) {
-                    e.preventDefault();
-                    applyEdit(field, next);
-                  }
-                } else if (
-                  (e.metaKey || e.ctrlKey) &&
-                  !e.altKey &&
-                  !e.shiftKey &&
-                  (e.key === "b" || e.key === "i")
-                ) {
-                  e.preventDefault();
-                  applyEdit(
-                    field,
-                    toggleInline(at, e.key === "b" ? "bold" : "italic"),
-                  );
-                }
+                } else formatKeys(e);
               }}
               className="max-h-[min(22rem,45dvh)] min-h-16 w-full resize-none rounded-[10px] border-0 bg-background px-3 py-2.5 text-[15px] leading-[22px] text-text outline-none placeholder:text-sub/80 focus:shadow-[0_0_0_2px_var(--mauve)]"
             />
@@ -968,6 +986,30 @@ export function BoxView(props: BoxViewProps) {
                     }}
                   />
                 </>
+              )}
+              {!phone && (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label="Write full screen"
+                  onClick={() => setWriting(true)}
+                >
+                  <NotebookPen className="size-4" />
+                  Write
+                </button>
+              )}
+              {writing && (
+                <Suspense>
+                  <WriteDialog
+                    value={draft}
+                    onChange={editDraft}
+                    onKeyDown={formatKeys}
+                    error={draftError}
+                    busy={busy}
+                    onAdd={submit}
+                    onClose={() => setWriting(false)}
+                  />
+                </Suspense>
               )}
               <button
                 type="button"
