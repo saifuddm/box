@@ -69,6 +69,9 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith("/api/")) return;
+    // A link to a file, such as the iOS Shortcut, goes straight to the network: iOS Safari mishandles downloads a
+    // service worker answers, and saving the file as the app shell would replace the home page.
+    if (request.mode === "navigate" && /\.[^/]+$/.test(url.pathname)) return;
     // Every route is the same single-page app, so pages load fresh when online and from the saved shell offline.
     if (request.mode === "navigate") {
       event.respondWith(networkFirst(request, SHELL, "/"));
