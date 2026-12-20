@@ -7,7 +7,7 @@ export const formatCode = (code: string) =>
   `${code.slice(0, 3)}-${code.slice(3)}`;
 
 /** What to tell someone whose pairing code didn't open a box. */
-export function pairingErrorMessage(err: unknown, code: string): string {
+function pairingErrorMessage(err: unknown, code: string): string {
   if (err instanceof ApiError) {
     // The Worker answers 404 for both unknown and expired codes, so one message covers both.
     if (err.status === 404)
