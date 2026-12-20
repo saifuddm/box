@@ -25,6 +25,11 @@ npm test                   # Vitest unit tests
 npm run deploy             # Build and deploy Worker + Static Assets
 ```
 
+## Commits and Releases
+
+- Write every commit message and pull request title as a Conventional Commit, such as `feat(box): add pull to refresh` or `fix: keep note saves on refresh`. Use `feat` for new behavior, `fix` for bug fixes, `perf` for speedups, add `!` for breaking changes, and use `docs`, `chore`, `refactor`, `test`, `ci`, `build`, or `style` for changes that should not release.
+- Never edit `version` in `package.json` or `CHANGELOG.md` by hand; the Build & Deploy workflow bumps both after merge (`scripts/release.ts`).
+
 ## Key Directories
 
 - `worker/` — Cloudflare Worker entry (`index.ts`), crypto helpers (`crypto.ts`), R2 presigning & local proxy (`storage.ts`), rate limits/sessions/HTML validation (`security.ts`), hourly cleanup (`cleanup.ts`), types & limits (`types.ts`)

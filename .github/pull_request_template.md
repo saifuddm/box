@@ -1,3 +1,5 @@
+<!-- Title this pull request as a Conventional Commit, such as "feat(upload): add paste upload support". Its type sets the next release; see CONTRIBUTING.md. -->
+
 ## What and why
 
 <!-- What does this change, and why? Link the issue it closes, such as "Closes #12". -->

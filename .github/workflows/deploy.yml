@@ -30,10 +30,75 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  deploy:
+  release:
     needs: check
+    # Bumps the version from the Conventional Commits since the last tag, then
+    # commits CHANGELOG.md and the version, tags it, and publishes a GitHub release.
+    if: github.repository == 'saifuddm/boxjelly' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # A write deploy key, which the main ruleset lets push without a pull
+          # request. GITHUB_TOKEN cannot bypass rulesets in a personal repository.
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - id: bump
+        run: node scripts/release.ts "$RUNNER_TEMP/release-notes.md"
+
+      - name: Commit and tag the release
+        id: commit
+        if: steps.bump.outputs.version != ''
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json CHANGELOG.md
+          # Pushes with a deploy key start workflows, and this run already deploys it.
+          git commit -m "chore(release): v$VERSION [skip ci]"
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Package web app
+        if: steps.bump.outputs.version != ''
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          npm ci
+          npm run build
+          tar -czf "box-web-v$VERSION.tar.gz" -C dist/client .
+
+      - name: Publish GitHub release
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          gh release create "v$VERSION" "box-web-v$VERSION.tar.gz" \
+            --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --verify-tag
+
+  deploy:
+    needs: [check, release]
     # Forks need their own Cloudflare credentials; see "Deploying from GitHub Actions" in the README.
-    if: github.repository == 'saifuddm/boxjelly' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # The release job is skipped off main, so deploy only requires that it did not fail.
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.release.result != 'failure' &&
+      github.repository == 'saifuddm/boxjelly' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -43,6 +108,11 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Deploy the release commit, so the Worker carries the bumped version.
+          ref: ${{ needs.release.outputs.sha || github.sha }}
+          # The release commit's parent is the merged change named in the message.
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
@@ -56,7 +126,35 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      - run: npm run deploy
+
+      # Tags the Worker version with the release (or the commit when nothing was
+      # released) and describes it with the merged change, so the Cloudflare
+      # dashboard's Deployments list shows what each version is.
+      - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ needs.release.outputs.version }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.json
+        run: |
+          short_sha=$(git rev-parse --short "$GITHUB_SHA")
+          tag=${VERSION:+v$VERSION}
+          tag=${tag:-$short_sha}
+          subject=$(git log -1 --format=%s "$GITHUB_SHA")
+          message="$tag ($short_sha): $subject"
+          npm run deploy -- --tag "$tag" --message "${message:0:100}"
+
+          version_id=$(jq -r 'select(.type == "deploy") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
+          release=none
+          [ -n "$VERSION" ] && release="[v$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION)"
+          {
+            echo "## Deployed $tag"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Release | $release |"
+            echo "| Commit | [$short_sha]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) $subject |"
+            echo "| Worker version | \`$version_id\` |"
+            echo "| Message | ${message:0:100} |"
+            echo "| URL | https://box.saifuddm.work |"
+          } >> "$GITHUB_STEP_SUMMARY"
