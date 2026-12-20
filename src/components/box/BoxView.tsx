@@ -162,6 +162,20 @@ export function BoxView(props: BoxViewProps) {
   const handoff = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+
+  // The composer grows with its text up to its max height, then scrolls. Width changes rewrap the text, so it refits.
+  useLayoutEffect(() => {
+    const field = composer.current;
+    if (!field) return;
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [draft]);
+
   const { sfx, buzz } = useSfx();
   const { resolvedTheme } = useTheme();
   const { openMenu } = useCommands();
@@ -860,7 +874,7 @@ export function BoxView(props: BoxViewProps) {
                   );
                 }
               }}
-              className="min-h-16 w-full resize-y rounded-[10px] border-0 bg-background px-3 py-2.5 text-[15px] leading-[22px] text-text outline-none placeholder:text-sub/80 focus:shadow-[0_0_0_2px_var(--mauve)]"
+              className="max-h-[min(22rem,45dvh)] min-h-16 w-full resize-none rounded-[10px] border-0 bg-background px-3 py-2.5 text-[15px] leading-[22px] text-text outline-none placeholder:text-sub/80 focus:shadow-[0_0_0_2px_var(--mauve)]"
             />
             {draftError && (
               <div id="composer-error" role="alert" className="err">
