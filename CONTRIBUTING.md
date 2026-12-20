@@ -42,7 +42,9 @@ Squash-merge pull requests so the pull request title becomes the commit on `main
 
 ## Releasing
 
-Releases happen on their own. On every push to `main`, the [Build & Deploy](.github/workflows/deploy.yml) workflow reads the Conventional Commits since the last `v*` tag and, when any of them calls for a release, bumps `package.json`, adds a section to [CHANGELOG.md](CHANGELOG.md), commits it as `chore(release): vX.Y.Z`, tags it, and publishes a GitHub release with the built web app attached. It then deploys that commit to Cloudflare with the release as the Worker version's tag and the merged change as its message.
+The [Build & Deploy](.github/workflows/deploy.yml) workflow keeps a release pull request open on the `release/next` branch. On every push to `main`, it reads the Conventional Commits since the last `v*` tag and updates that pull request with the next version in `package.json` and a new section in [CHANGELOG.md](CHANGELOG.md).
+
+Merge the release pull request when you want to release. The workflow then tags the version, publishes a GitHub release with the changelog section and the built web app attached, and deploys it to Cloudflare with the version as the Worker version's tag.
 
 To preview the next release from your checkout, run `node scripts/release.ts --dry-run`.
 

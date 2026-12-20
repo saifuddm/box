@@ -28,7 +28,7 @@ npm run deploy             # Build and deploy Worker + Static Assets
 ## Commits and Releases
 
 - Write every commit message and pull request title as a Conventional Commit, such as `feat(box): add pull to refresh` or `fix: keep note saves on refresh`. Use `feat` for new behavior, `fix` for bug fixes, `perf` for speedups, add `!` for breaking changes, and use `docs`, `chore`, `refactor`, `test`, `ci`, `build`, or `style` for changes that should not release.
-- Never edit `version` in `package.json` or `CHANGELOG.md` by hand; the Build & Deploy workflow bumps both after merge (`scripts/release.ts`).
+- Never edit `version` in `package.json` or `CHANGELOG.md` by hand; the Build & Deploy workflow bumps both in the `release/next` pull request (`scripts/release.ts`), and merging that pull request releases.
 
 ## Key Directories
 

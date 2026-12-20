@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addToChangelog,
+  changelogSection,
   nextVersion,
   parseCommit,
   releaseBump,
@@ -67,5 +68,15 @@ describe("release notes", () => {
     const second = addToChangelog(first, "## 2.3.0\n\nsecond\n");
     expect(second.startsWith("# Changelog\n")).toBe(true);
     expect(second.indexOf("## 2.3.0")).toBeLessThan(second.indexOf("## 2.2.0"));
+  });
+
+  it("reads one version's section back as release notes", () => {
+    const changelog = addToChangelog(
+      addToChangelog("", "## [2.2.0](u) (d)\n\n### Fixes\n\n- old\n"),
+      "## [2.2.1](u) (d)\n\n### Fixes\n\n- new\n",
+    );
+    expect(changelogSection(changelog, "2.2.1")).toBe("### Fixes\n\n- new");
+    expect(changelogSection(changelog, "2.2.0")).toBe("### Fixes\n\n- old");
+    expect(changelogSection(changelog, "2.2")).toBe("");
   });
 });
