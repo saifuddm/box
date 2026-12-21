@@ -119,7 +119,6 @@ export default function HomePage() {
   const reduce = useReducedMotion();
   const { sfx, buzz } = useSfx();
   const { openCode } = useOpenCode();
-  const narrow = useMedia("(max-width: 900px)");
   const phone = useMedia("(max-width: 640px)");
 
   const [mood, setMood] = useState<Mood>("idle");
@@ -261,7 +260,7 @@ export default function HomePage() {
   );
 
   return (
-    <div className="mx-auto max-w-[1120px] px-4 pb-12 sm:px-7 sm:pb-16">
+    <div className="mx-auto max-w-[1120px] overflow-x-clip px-4 pb-12 sm:px-7 sm:pb-16">
       <SiteHeader>
         <HeaderLink to="/about">About</HeaderLink>
         <HeaderLink to="/why">Why</HeaderLink>
@@ -270,7 +269,6 @@ export default function HomePage() {
 
       <section className="grid grid-cols-1 items-center gap-8 pt-6 pb-12 min-[901px]:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] min-[901px]:gap-14 min-[901px]:pt-12 min-[901px]:pb-[72px]">
         <div className="grid min-w-0 content-start gap-[22px]">
-          {narrow && mascot(phone ? 72 : 96)}
           <h1 className="m-0 text-[34px] leading-[38px] font-[650] tracking-[-0.03em] text-balance min-[641px]:text-[44px] min-[641px]:leading-[48px] min-[901px]:text-[56px] min-[901px]:leading-[60px]">
             <LayoutGroup>
               <motion.span layout>Move a </motion.span>
@@ -498,7 +496,13 @@ export default function HomePage() {
             </div>
           )}
 
-          <div className="grid gap-2">
+          <div className="relative grid gap-2">
+            {/* On phones it peeks in from the screen's edge, like it came from another device. */}
+            {phone && (
+              <div className="absolute -right-10 -bottom-3 -rotate-12">
+                {mascot(112)}
+              </div>
+            )}
             <div className="muted">Opening a box from another device?</div>
             <div className="flex flex-wrap items-start gap-3">
               <CodeInput onDone={enterCode} />
@@ -528,11 +532,9 @@ export default function HomePage() {
 
         {!phone && (
           <div className="relative min-w-0 min-[901px]:pt-[70px]">
-            {!narrow && (
-              <div className="absolute -top-[30px] right-[8%] z-[2]">
-                {mascot(150)}
-              </div>
-            )}
+            <div className="absolute -top-[30px] right-[8%] z-[2] max-[900px]:-top-[60px]">
+              {mascot(150)}
+            </div>
             <Preview />
           </div>
         )}

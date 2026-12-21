@@ -48,6 +48,14 @@ function loadClip(url: string): Promise<object> {
   return clip;
 }
 
+/** Phones and tablets lean the mascot by tilting; a mouse or trackpad leans it by pointing. */
+function tilts() {
+  return (
+    typeof DeviceOrientationEvent !== "undefined" &&
+    !window.matchMedia("(pointer: fine)").matches
+  );
+}
+
 export interface MascotProps {
   mood: Mood;
   size?: number;
@@ -110,6 +118,43 @@ export default function Mascot({
 
   useEffect(() => {
     if (!follow || reduce) return;
+    // lx and ly run from -1 to 1.
+    const lean = (lx: number, ly: number) => {
+      rotate.set(lx * 12);
+      x.set(lx * 8);
+      y.set(ly * 6);
+    };
+    const leave = () => lean(0, 0);
+
+    if (tilts()) {
+      // Touch screens lean it toward the low side as the device tilts.
+      // The resting pose drifts toward however the device is held, so it settles back upright.
+      let base: { angle: number; x: number; y: number } | null = null;
+      const tilt = (e: DeviceOrientationEvent) => {
+        if (e.beta == null || e.gamma == null) return;
+        const angle = screen.orientation?.angle ?? 0;
+        // gamma tilts the device left and right and beta forward and back; turn them to match the screen.
+        const [tx, ty] =
+          angle === 90
+            ? [e.beta, -e.gamma]
+            : angle === 270
+              ? [-e.beta, e.gamma]
+              : angle === 180
+                ? [-e.gamma, -e.beta]
+                : [e.gamma, e.beta];
+        if (!base || base.angle !== angle) base = { angle, x: tx, y: ty };
+        base.x += (tx - base.x) * 0.01;
+        base.y += (ty - base.y) * 0.01;
+        const clamp = (v: number) => Math.max(-1, Math.min(1, v / 20));
+        lean(clamp(tx - base.x), clamp(ty - base.y));
+      };
+      window.addEventListener("deviceorientation", tilt);
+      return () => {
+        window.removeEventListener("deviceorientation", tilt);
+        leave();
+      };
+    }
+
     const move = (e: PointerEvent) => {
       const r = scope.current?.getBoundingClientRect();
       if (!r) return;
@@ -117,14 +162,7 @@ export default function Mascot({
       const dy = e.clientY - (r.top + r.height / 2);
       const d = Math.hypot(dx, dy) || 1;
       const near = Math.min(1, 500 / d); // leans more when the pointer is close
-      rotate.set(Math.max(-12, Math.min(12, (dx / d) * 12 * near)));
-      x.set((dx / d) * 8 * near);
-      y.set((dy / d) * 6 * near);
-    };
-    const leave = () => {
-      rotate.set(0);
-      x.set(0);
-      y.set(0);
+      lean((dx / d) * near, (dy / d) * near);
     };
     window.addEventListener("pointermove", move);
     document.addEventListener("pointerleave", leave);
@@ -137,6 +175,15 @@ export default function Mascot({
   const poke = () => {
     onPoke?.();
     if (reduce) return;
+    // iOS shares tilt only after the user agrees, and only asks from a tap, so the first poke asks.
+    if (follow && tilts()) {
+      const ask = (
+        DeviceOrientationEvent as unknown as {
+          requestPermission?: () => Promise<string>;
+        }
+      ).requestPermission;
+      ask?.().catch(() => {});
+    }
     animateScope(
       scope.current,
       { scaleY: [1, 0.78, 1.12, 0.96, 1], scaleX: [1, 1.14, 0.92, 1.02, 1] },
