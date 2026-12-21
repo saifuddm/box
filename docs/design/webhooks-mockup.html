@@ -1,0 +1,244 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box webhook panel mockup</title>
+<!-- Clickable mockup for webhooks.md. Open the file in a browser; it needs no build. -->
+<style>
+  :root { --foreground: #111; --muted-foreground: #666; --border: #e5e5e5; --muted: #f0f0f0; }
+  body { margin: 16px; font: 13px/20px system-ui, sans-serif; color: var(--foreground); }
+  .ui-title { font-weight: 500; }
+  .ui-sub, .ui-caption { color: var(--muted-foreground); font-size: 12px; }
+  .ui-header { margin-bottom: 16px; }
+  .ui-seg { display: inline-flex; background: var(--muted); border-radius: 8px; padding: 2px; }
+  .ui-seg button { border: 0; background: none; padding: 4px 10px; font: inherit; border-radius: 6px; cursor: pointer; }
+  .ui-seg button[aria-selected="true"] { background: #fff; box-shadow: 0 0 0 1px var(--border); }
+  .ui-btn { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 3px 10px; font: inherit; cursor: pointer; }
+</style>
+<div class="ui-header">
+  <div class="ui-title">Box webhooks: a sidebar panel anyone in the box can see and remove</div>
+  <div class="ui-sub">Example data. Try adding a note, pick a state below, or remove the webhook.</div>
+</div>
+
+<div class="ctl">
+  <div class="ui-seg" id="stateSeg" role="tablist" aria-label="Webhook state">
+    <button data-value="empty">None</button>
+    <button data-value="added">Just added</button>
+    <button data-value="active" aria-selected="true">Sending</button>
+    <button data-value="failing">Failing</button>
+  </div>
+  <button class="ui-btn sm outline" id="reset">Reset</button>
+</div>
+<div class="ui-caption" id="tradeoff"></div>
+
+<div class="bx" id="mock"></div>
+
+<style>
+  .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+  #tradeoff { margin-bottom: 12px; max-width: 65ch; }
+
+  /* Box's own tokens (Catppuccin Latte) and components from src/index.css */
+  .bx {
+    --base: #eff1f5; --text: #4c4f69; --sub: #6c6f85; --surface: #ffffff;
+    --line: #dce0e8; --line2: #bcc0cc; --chip: #e6e9ef; --mauve: #8839ef;
+    --tile: #c6a0f6; --red: #d20f39; --green: #40a02b; --peach: #fe640b;
+    background: var(--base); color: var(--text); border-radius: 12px;
+    box-shadow: 0 0 0 1px var(--border); padding: 20px;
+    font: 15px/22px "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  .bx * { box-sizing: border-box; }
+  .bx .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .bx h1 { margin: 0; font: 600 30px/36px "Geist Mono", ui-monospace, Menlo, monospace; color: var(--text); }
+  .bx h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .bx .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+  .bx .chip { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; line-height: 18px; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--sub); white-space: nowrap; }
+  .bx .chip.hook { background: color-mix(in srgb, var(--mauve) 12%, transparent); color: var(--mauve); }
+  .bx .chip.crit { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+  .bx .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 16px; align-items: start; }
+  @media (max-width: 640px) { .bx .grid { grid-template-columns: minmax(0, 1fr); } }
+  .bx .col { display: grid; gap: 12px; min-width: 0; }
+  .bx .panel { background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--line); padding: 14px; display: grid; gap: 10px; min-width: 0; }
+  .bx .btn { display: inline-flex; gap: 6px; align-items: center; justify-content: center; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: var(--surface); color: var(--text); font: 500 14px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap; }
+  .bx .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+  .bx .btn.pri { background: var(--mauve); border-color: var(--mauve); color: #fff; }
+  .bx .btn.ghost { border-color: transparent; background: transparent; color: var(--sub); }
+  .bx .btn.danger-text { color: var(--red); }
+  .bx .btn:focus-visible, .bx input:focus-visible, .bx textarea:focus-visible { outline: 2px solid var(--mauve); outline-offset: 2px; }
+  .bx .btn:active { transform: scale(0.97); }
+  .bx .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .bx .muted { color: var(--sub); font-size: 13px; line-height: 19px; }
+  .bx .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .bx .sp { flex: 1; }
+  .bx textarea, .bx input { width: 100%; border: 0; border-radius: 10px; background: var(--chip); color: var(--text); font: inherit; font-size: 14px; padding: 10px 12px; resize: none; }
+  .bx textarea { height: 64px; }
+  .bx .url { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .bx .secret { display: flex; gap: 8px; align-items: center; background: var(--chip); border-radius: 10px; padding: 8px 10px; font-size: 12px; min-width: 0; }
+  .bx .secret span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .bx .log { display: grid; gap: 0; border-top: 1px solid var(--line); }
+  .bx .log div { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--sub); }
+  .bx .log div:last-child { border-bottom: 0; }
+  .bx .log .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .bx .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--green); }
+  .bx .dot.bad { background: var(--red); }
+  .bx .note { font-size: 15px; }
+  .bx .note .meta { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-size: 12px; color: var(--sub); }
+  .bx .qr { width: 56px; height: 56px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); background: repeating-conic-gradient(var(--text) 0 25%, #fff 0 50%) 0 0 / 14px 14px; opacity: .8; flex: none; }
+  .bx .warn { color: var(--red); font-size: 13px; line-height: 19px; }
+  @media (prefers-reduced-motion: no-preference) { .bx .new { animation: in 200ms ease-out; } }
+  @keyframes in { from { opacity: 0; transform: translateY(2px); } }
+</style>
+
+<script>
+{
+  const URL_EX = "https://hooks.slack.com/services/T04R/B07X/9fJq2LmZ";
+  const SECRET = "whsec_MfKQ9r4xVb3nH7tYpL2dZs8wC1eA6uJo";
+  const tradeoffs = {
+    empty: "Costs one more panel on every box, even though most boxes will never use it.",
+    added: "The secret shows once. Lose it and the only fix is remove and add again.",
+    active: "Anyone with the box link or a pairing code sees the hook and can remove it, or add their own.",
+    failing: "No retries: after 3 failures in a row Box pauses the hook, and notes added meanwhile never arrive.",
+  };
+  const seed = () => ({
+    hook: "active",
+    url: URL_EX,
+    draft: "",
+    notes: [{ body: "Pick up lemons and basil before 6pm", at: "Added 4 min ago" }],
+    log: [
+      { ok: true, t: "Pick up lemons and basil before 6pm", r: "200 · 142 ms" },
+      { ok: true, t: "groceries.jpg", r: "200 · 188 ms" },
+    ],
+    fresh: false,
+  });
+  let s = seed();
+  const failLog = [
+    { ok: false, t: "Pick up lemons and basil before 6pm", r: "Timed out" },
+    { ok: false, t: "groceries.jpg", r: "410 Gone" },
+    { ok: false, t: "Call the vet", r: "410 Gone" },
+  ];
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const mock = document.getElementById("mock");
+  const seg = document.getElementById("stateSeg");
+
+  function hookPanel() {
+    if (s.hook === "empty") return `
+      <section class="panel">
+        <h2>Send notes to a webhook</h2>
+        <div class="muted">Box posts each new note or file to this URL until the box expires.</div>
+        <input id="url" class="mono" placeholder="https://example.com/hooks/box" value="${esc(s.url)}" aria-label="Webhook URL">
+        <div class="row"><span class="${s.err ? "warn" : "muted"}">${s.err ? "Use a public https:// URL" : "HTTPS only"}</span><span class="sp"></span>
+          <button class="btn sm pri" data-act="add">Add webhook</button></div>
+      </section>`;
+    const status = s.hook === "failing"
+      ? `<span class="chip crit">Paused</span>`
+      : `<span class="chip hook">On</span>`;
+    const secret = s.hook === "added" ? `
+        <div class="muted">Signing secret. Copy it now, Box won't show it again.</div>
+        <div class="secret mono"><span>${SECRET}</span><button class="btn sm" data-act="copy">${s.copied ? "Copied" : "Copy"}</button></div>
+        <button class="btn sm pri" data-act="done" style="justify-self:start">Done</button>` : "";
+    const fail = s.hook === "failing" ? `
+        <div class="warn">Paused after 3 failed sends in a row. Notes added while paused won't be sent.</div>` : "";
+    const log = s.hook === "added" ? "" : `
+        <div class="muted">Recent sends</div>
+        <div class="log">${(s.hook === "failing" ? failLog : s.log).slice(0, 4).map((l, i) => `
+          <div class="${i === 0 && s.fresh ? "new" : ""}"><i class="dot ${l.ok ? "" : "bad"}"></i><span class="t">${esc(l.t)}</span><span class="mono">${l.r}</span></div>`).join("")}
+        </div>`;
+    const actions = s.hook === "added" ? "" : `
+        <div class="row">
+          ${s.hook === "failing" ? `<button class="btn sm" data-act="resume">Resume</button>` : `<button class="btn sm" data-act="test">Send test</button>`}
+          <span class="sp"></span>
+          <button class="btn sm ghost danger-text" data-act="remove">Remove</button>
+        </div>`;
+    return `
+      <section class="panel">
+        <div class="row"><h2>Webhook</h2><span class="sp"></span>${status}</div>
+        <div class="url mono" title="${esc(s.url)}">${esc(s.url)}</div>
+        ${secret}${fail}${log}${actions}
+      </section>`;
+  }
+
+  function render() {
+    const focusId = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.act || document.activeElement.id : null;
+    const hookChip = s.hook === "empty" ? "" :
+      s.hook === "failing" ? `<span class="chip crit">Webhook paused</span>` : `<span class="chip hook">Sends to webhook</span>`;
+    mock.innerHTML = `
+      <h1>grocery-run</h1>
+      <div class="chips">
+        <span class="chip">23h 55m left</span>
+        <span class="chip">${s.notes.length + 1} of 25 items</span>
+        ${hookChip}
+      </div>
+      <div class="grid">
+        <div class="col">
+          <section class="panel">
+            <textarea id="draft" placeholder="Type a note, paste a link, or drop files anywhere…" aria-label="New note">${esc(s.draft)}</textarea>
+            <div class="row"><span class="sp"></span><button class="btn sm pri" data-act="note" ${s.draft.trim() ? "" : "disabled"}>Add</button></div>
+          </section>
+          ${s.notes.map((n, i) => `
+            <section class="panel note ${i === 0 && s.fresh ? "new" : ""}">
+              <div>${esc(n.body)}</div>
+              <div class="meta"><span>${n.at}</span>${s.hook === "active" || s.hook === "added" ? "<span>Sent to webhook</span>" : ""}</div>
+            </section>`).join("")}
+        </div>
+        <div class="col">
+          <section class="panel">
+            <h2>Open on another device</h2>
+            <div class="row"><div class="qr" aria-hidden="true"></div>
+              <div><div class="mono" style="font-size:20px;font-weight:600">8WT-F7U</div><div class="muted">Expires in 9:46</div></div></div>
+          </section>
+          ${hookPanel()}
+        </div>
+      </div>`;
+    seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.value === s.hook)));
+    document.getElementById("tradeoff").textContent = tradeoffs[s.hook];
+    if (focusId) {
+      const el = mock.querySelector(`[data-act="${focusId}"]`) || document.getElementById(focusId);
+      if (el) { el.focus(); if (el.id === "draft") el.setSelectionRange(el.value.length, el.value.length); }
+    }
+    s.fresh = false;
+  }
+
+  mock.addEventListener("input", (e) => {
+    if (e.target.id === "draft") {
+      s.draft = e.target.value;
+      const add = mock.querySelector('[data-act="note"]');
+      add.disabled = !s.draft.trim();
+    }
+    if (e.target.id === "url") s.url = e.target.value;
+  });
+  mock.addEventListener("keydown", (e) => {
+    if (e.target.id === "draft" && e.key === "Enter" && (e.metaKey || e.ctrlKey)) mock.querySelector('[data-act="note"]').click();
+  });
+  mock.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const a = b.dataset.act;
+    if (a === "note" && s.draft.trim()) {
+      const body = s.draft.trim();
+      s.notes.unshift({ body, at: "Added just now" });
+      if (s.hook === "active") s.log.unshift({ ok: true, t: body, r: `200 · ${110 + Math.floor(Math.random() * 90)} ms` });
+      s.draft = ""; s.fresh = true;
+    }
+    if (a === "add") {
+      if (!/^https:\/\/[^\s/]+\.[^\s]+/.test(s.url)) { s.err = true; render(); return; }
+      s.hook = "added"; s.copied = false; s.err = false;
+    }
+    if (a === "copy") s.copied = true;
+    if (a === "done") s.hook = "active";
+    if (a === "remove") { s.hook = "empty"; s.url = ""; }
+    if (a === "resume") s.hook = "active";
+    if (a === "test") { s.log.unshift({ ok: true, t: "Test event", r: "200 · 131 ms" }); s.fresh = true; }
+    render();
+  });
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-value]");
+    if (b) seg.dispatchEvent(new CustomEvent("change", { detail: { value: b.dataset.value } }));
+  });
+  seg.addEventListener("change", (e) => {
+    s.hook = e.detail.value;
+    if (!s.url) s.url = URL_EX;
+    if (s.hook === "empty") s.url = "";
+    render();
+  });
+  document.getElementById("reset").addEventListener("click", () => { s = seed(); render(); });
+  render();
+}
+</script>
