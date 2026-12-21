@@ -1,6 +1,6 @@
 {
   "name": "box",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Boxjelly: drop notes, links, photos, and files into a box and open it on any device with a QR code or 6-character code. No account, gone in 24 hours. Self-host free on Cloudflare.",
   "keywords": [

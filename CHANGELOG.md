@@ -2,6 +2,13 @@
 
 Every release of Boxjelly, generated from the [Conventional Commits](https://www.conventionalcommits.org) merged into `main`. Releases up to v2.1.2 are listed on [GitHub Releases](https://github.com/saifuddm/boxjelly/releases).
 
+## [2.3.0](https://github.com/saifuddm/boxjelly/compare/v2.2.0...v2.3.0) (2026-12-21)
+
+### Features
+
+- **home:** tilt the mascot with the device on phones and tablets ([d537f3f](https://github.com/saifuddm/boxjelly/commit/d537f3f75b78f9f54312253d14f12f7a46fbc812))
+
+
 ## [2.2.0](https://github.com/saifuddm/boxjelly/compare/v2.1.3...v2.2.0) (2026-12-20)
 
 ### Features
